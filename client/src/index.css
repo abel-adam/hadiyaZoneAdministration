@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+/* If you are using Tailwind v3 instead of v4, use these 3 lines instead:
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+*/
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background-color: #f4f5f7;
+  color: #141414;
+  font-family:
+    Inter,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
