@@ -4,11 +4,11 @@
 -- Roles: SUPER_ADMIN, EDITOR, APPROVER
 -- ============================================================================
 
-CREATE DATABASE IF NOT EXISTS hadiya_zone_administration
+CREATE DATABASE IF NOT EXISTS hadiyaZoneAdministration
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_0900_ai_ci;
 
-USE hadiya_zone_administration;
+USE hadiyaZoneAdministration;
 
 -- ============================================================================
 -- 1. ROLES, PERMISSIONS & ROLE_PERMISSIONS (RBAC)
