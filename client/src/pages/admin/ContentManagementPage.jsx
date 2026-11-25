@@ -50,12 +50,31 @@ const MODULE_META = {
   },
 };
 
-export default function ContentManagementPage({ contentType = "NEWS" }) {
+function toDateTimeLocal(val) {
+  if (!val) return "";
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return String(val).slice(0, 16);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export default function ContentManagementPage({
+  contentType = "NEWS",
+  mySubmissionsMode = false,
+}) {
   const { user } = useAuth();
   const canDirectPublish =
     user?.role === "SUPER_ADMIN" || user?.role === "APPROVER";
 
-  const meta = MODULE_META[contentType] || MODULE_META.NEWS;
+  const meta = mySubmissionsMode
+    ? {
+        badge: "EDITORIAL SUBMISSIONS TRACKER",
+        title: "My Submissions",
+        subtitle:
+          "Track all articles, announcements, events, and initiatives you submitted for review.",
+        buttonLabel: "Create News Article",
+      }
+    : MODULE_META[contentType] || MODULE_META.NEWS;
 
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -105,7 +124,9 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
     setLoading(true);
     try {
       const [contentsRes, catsRes, officesRes] = await Promise.allSettled([
-        portalApi.getAdminContents({ type: contentType }),
+        portalApi.getAdminContents(
+          mySubmissionsMode ? { status: "MY_SUBMISSIONS" } : { type: contentType },
+        ),
         typeof portalApi.getCategories === "function"
           ? portalApi.getCategories(contentType)
           : Promise.resolve({ data: { data: [] } }),
@@ -116,7 +137,11 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
 
       if (contentsRes.status === "fulfilled") {
         const all = contentsRes.value.data?.data || [];
-        setItems(all.filter((i) => i.content_type === contentType));
+        setItems(
+          mySubmissionsMode
+            ? all
+            : all.filter((i) => i.content_type === contentType),
+        );
       } else {
         console.error("Failed to fetch admin contents:", contentsRes.reason);
       }
@@ -131,7 +156,7 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
     } finally {
       setLoading(false);
     }
-  }, [contentType]);
+  }, [contentType, mySubmissionsMode]);
 
   useEffect(() => {
     setSearchQuery("");
@@ -184,14 +209,14 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
       priorityLevel: item.priority_level || "NORMAL",
       isFeatured: Boolean(item.is_featured),
       status: item.status || "DRAFT",
-      expiresAt: item.expires_at ? item.expires_at.slice(0, 16) : "",
+      expiresAt: toDateTimeLocal(item.expires_at),
       attachmentMediaId: item.attachment_media_id || null,
-      startAt: item.start_at ? item.start_at.slice(0, 16) : "",
-      endAt: item.end_at ? item.end_at.slice(0, 16) : "",
+      startAt: toDateTimeLocal(item.start_at),
+      endAt: toDateTimeLocal(item.end_at),
       venue: item.venue || "Main Administration Hall, Hosaena",
-      location: item.location || "Hosaena, Hadiya Zone",
+      location: item.location || item.event_location || item.initiative_location || "Hosaena, Hadiya Zone",
       implementationStatus: item.implementation_status || "ONGOING",
-      startDate: item.start_date ? item.start_date.slice(0, 10) : "",
+      startDate: item.start_date ? String(item.start_date).slice(0, 10) : "",
       targetCompletion: item.target_completion || "",
       keyMetrics: item.key_metrics || "",
       impactHighlights: item.impact_highlights || "",
@@ -213,14 +238,16 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
       const fd = new FormData();
       fd.append("file", file);
       fd.append("title", formData.title || `${contentType} Cover Image`);
+      fd.append("mediaCategory", contentType);
       fd.append("category", contentType);
       const res = await portalApi.uploadImage(fd);
       const uploaded = res.data?.data;
       if (uploaded) {
+        const uploadedPath = uploaded.filePath || uploaded.file_path || "";
         setFormData((prev) => ({
           ...prev,
           coverMediaId: uploaded.id,
-          coverImageUrl: uploaded.file_path,
+          coverImageUrl: uploadedPath,
         }));
       }
     } catch (err) {
@@ -245,12 +272,13 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
         const fd = new FormData();
         fd.append("file", file);
         fd.append("title", `${formData.title || contentType} Gallery Photo`);
+        fd.append("mediaCategory", contentType);
         fd.append("category", contentType);
         const res = await portalApi.uploadImage(fd);
         const uploaded = res.data?.data;
         if (uploaded) {
           newIds.push(uploaded.id);
-          newUrls.push(uploaded.file_path);
+          newUrls.push(uploaded.filePath || uploaded.file_path || "");
         }
       }
       setFormData((prev) => ({
@@ -314,15 +342,19 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
     };
 
     try {
-      if (editingItem) {
-        await portalApi.updateContent(editingItem.id, payload);
-      } else {
-        await portalApi.createContent(payload);
-      }
+      const res = editingItem
+        ? await portalApi.updateContent(editingItem.id, payload)
+        : await portalApi.createContent(payload);
+      const savedStatus = res.data?.data?.status || res.data?.status || targetStatus;
       setModalOpen(false);
       setFeedback({
         type: "success",
-        text: `Record saved successfully with status: ${targetStatus}.`,
+        text:
+          savedStatus === "PUBLISHED"
+            ? "Record published live and is now visible on the public website."
+            : savedStatus === "PENDING_REVIEW"
+              ? "Record submitted for approval (PENDING_REVIEW). It will display on the public website once approved."
+              : `Record saved successfully with status: ${savedStatus}.`,
       });
       await loadModuleData();
     } catch (err) {
@@ -360,25 +392,25 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 pb-10">
       {/* Top Module Header */}
-      <div className="bg-white rounded-2xl border border-gray-200/80 p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <span className="text-[11px] font-bold uppercase tracking-widest text-[#E89C30]">
+      <div className="relative overflow-hidden bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-[0_8px_28px_-12px_rgba(28,25,23,0.08)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="relative z-10">
+          <span className="text-xs font-medium uppercase tracking-wider text-rose-700">
             {meta.badge}
           </span>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#141414] mt-1">
+          <h1 className="text-2xl sm:text-[28px] font-normal text-stone-900 mt-1">
             {meta.title}
           </h1>
-          <p className="text-xs text-gray-500 mt-1">{meta.subtitle}</p>
+          <p className="text-sm text-stone-600 mt-1 font-normal">{meta.subtitle}</p>
         </div>
 
         <button
           type="button"
           onClick={openCreateModal}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#141414] hover:bg-[#262626] text-white text-xs font-extrabold shadow-sm transition shrink-0"
+          className="relative z-10 inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#24211E] hover:bg-[#1A1816] text-white text-sm font-medium shadow-sm transition shrink-0 cursor-pointer"
         >
-          <Plus className="w-4 h-4 text-[#E89C30]" />
+          <Plus className="w-4 h-4 text-amber-400" />
           {meta.buttonLabel}
         </button>
       </div>
@@ -415,7 +447,7 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={`Search ${meta.title.toLowerCase()}...`}
-              className="w-full pl-10 pr-4 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#E89C30]"
+              className="w-full pl-10 pr-4 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
             />
           </div>
 
@@ -426,9 +458,9 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                     statusFilter === st
-                      ? "bg-[#141414] text-[#E89C30]"
+                      ? "bg-[#0F1117] text-white border-l-2 border-red-600 shadow-sm"
                       : "bg-gray-100 text-gray-600 hover:bg-gray-200"
                   }`}
                 >
@@ -441,7 +473,7 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
 
         {loading ? (
           <div className="py-16 flex flex-col items-center justify-center text-gray-400 gap-2">
-            <Loader2 className="w-6 h-6 animate-spin text-[#E89C30]" />
+            <Loader2 className="w-6 h-6 animate-spin text-red-600" />
             <span className="text-xs">
               Loading {meta.title.toLowerCase()}...
             </span>
@@ -493,8 +525,8 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
                           </p>
                           {item.gallery_images && (
                             <div className="flex items-center gap-1.5 mt-1">
-                              <span className="inline-flex items-center gap-1 text-[10px] text-amber-800 bg-amber-50 border border-amber-200/60 px-2 py-0.5 rounded-md font-extrabold">
-                                <ImageIcon className="w-3 h-3 text-[#E89C30]" />
+                              <span className="inline-flex items-center gap-1 text-[10px] text-red-800 bg-red-50 border border-red-200/60 px-2 py-0.5 rounded-md font-extrabold">
+                                <ImageIcon className="w-3 h-3 text-red-600" />
                                 {item.gallery_images.split(",").filter(Boolean).length} Attached Photos
                               </span>
                             </div>
@@ -521,8 +553,8 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
                             : item.status === "PENDING_REVIEW"
                               ? "bg-amber-100 text-amber-800"
                               : item.status === "RETURNED"
-                                ? "bg-sky-100 text-sky-800"
-                                : "bg-gray-100 text-gray-700"
+                                ? "bg-rose-100 text-rose-800"
+                                : "bg-stone-100 text-stone-700"
                         }`}
                       >
                         {item.status.replace("_", " ")}
@@ -558,11 +590,11 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
 
       {/* Create / Edit Content Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-gray-200 overflow-hidden my-8">
-            <div className="bg-[#141414] text-white px-6 py-4 flex items-center justify-between">
+            <div className="bg-[#0F1117] text-white px-6 py-4 flex items-center justify-between">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-[#E89C30]">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-red-400">
                   {meta.badge}
                 </span>
                 <h3 className="text-base font-extrabold mt-0.5">
@@ -660,7 +692,7 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
                     </p>
                   </div>
                 </div>
-                <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#141414] text-[#E89C30] font-bold cursor-pointer shrink-0">
+                <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0F1117] text-white hover:bg-black font-bold cursor-pointer shrink-0 border border-zinc-700">
                   {uploadingCover ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
@@ -693,7 +725,7 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
                     {uploadingGallery ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
-                      <Plus className="w-3.5 h-3.5 text-[#E89C30]" />
+                      <Plus className="w-3.5 h-3.5 text-red-600" />
                     )}
                     <span>{uploadingGallery ? "Uploading..." : "Add Multiple Photos"}</span>
                     <input
@@ -726,7 +758,7 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
                         >
                           <X className="w-3 h-3" />
                         </button>
-                        <span className="absolute bottom-1 left-1 px-1.5 py-0.2 bg-black/60 rounded text-[9px] text-white font-bold">
+                        <span className="absolute bottom-1 left-1 px-1.5 py-0.2 bg-[#181B20] rounded text-[9px] text-white font-bold">
                           #{i + 1}
                         </span>
                       </div>
@@ -737,7 +769,7 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
 
               {/* Event Specific Fields */}
               {contentType === "EVENT" && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-xl bg-amber-50/60 border border-amber-200">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-xl bg-[#FFFBEB] border border-amber-300">
                   <div>
                     <label className="block font-bold text-gray-700 mb-1">
                       Start Date & Time *
@@ -782,7 +814,7 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
 
               {/* Initiative Specific Fields + Multi-Photo Slideshow Upload */}
               {contentType === "INITIATIVE" && (
-                <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200 space-y-4">
+                <div className="p-4 rounded-xl bg-[#FFFBEB] border border-amber-300 space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block font-bold text-gray-700 mb-1">
@@ -891,7 +923,7 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
                   type="button"
                   disabled={saving}
                   onClick={() => handleSaveContent("PENDING_REVIEW")}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#E89C30] hover:bg-[#d68b22] text-[#141414] font-extrabold"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold cursor-pointer transition shadow-xs"
                 >
                   <Send className="w-3.5 h-3.5" />
                   Submit for Approval
@@ -902,12 +934,12 @@ export default function ContentManagementPage({ contentType = "NEWS" }) {
                     type="button"
                     disabled={saving}
                     onClick={() => handleSaveContent("PUBLISHED")}
-                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#141414] hover:bg-[#262626] text-[#E89C30] font-extrabold shadow-md"
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#0F1117] hover:bg-black text-white font-extrabold shadow-md border border-zinc-700 cursor-pointer transition"
                   >
                     {saving ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
-                      <CheckCircle2 className="w-4 h-4" />
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                     )}
                     Publish Live Now
                   </button>
