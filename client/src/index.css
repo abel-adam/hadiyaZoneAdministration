@@ -1,27 +1,106 @@
 @import "tailwindcss";
 
-/* If you are using Tailwind v3 instead of v4, use these 3 lines instead:
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-*/
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Playfair Display", Georgia, serif;
+}
+
+.font-editorial {
+  font-family: "Playfair Display", Georgia, serif;
+  font-style: italic;
+  font-weight: 500;
+}
+
+@keyframes hadiya-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-hadiya-marquee {
+  display: flex;
+  width: max-content;
+  animation: hadiya-marquee 32s linear infinite;
+}
+
+.group:hover .animate-hadiya-marquee {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-hadiya-marquee {
+    animation: none;
+  }
+}
 
 * {
   box-sizing: border-box;
 }
 
+html {
+  font-size: 16px;
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
   padding: 0;
-  background-color: #f4f5f7;
-  color: #141414;
-  font-family:
-    Inter,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
+  overflow-x: clip;
+  background-color: #f8f7f5;
+  color: #1c1917;
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight: 400;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Enforce clean non-bold typography across all admin dashboards */
+.admin-shell .font-bold,
+.admin-shell .font-extrabold,
+.admin-shell .font-black,
+.admin-shell .font-semibold,
+.admin-shell strong,
+.admin-shell b,
+.admin-shell th {
+  font-weight: 500 !important;
+}
+
+/* Custom minimal scrollbar for modern dark sidebar */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #27272a;
+  border-radius: 9999px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
 }
