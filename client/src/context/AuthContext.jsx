@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { portalApi } from "../services/api";
 
 const TOKEN_KEY = "hadiya_admin_token";
@@ -19,6 +19,46 @@ export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
   const [user, setUser] = useState(() => getStoredUser());
 
+  const logout = useCallback(() => {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    setToken(null);
+    setUser(null);
+  }, []);
+
+  // Listen for 401 session expiration events emitted by the Axios interceptor
+  useEffect(() => {
+    const handleExpired = () => logout();
+    window.addEventListener("hadiya:auth-expired", handleExpired);
+    return () => window.removeEventListener("hadiya:auth-expired", handleExpired);
+  }, [logout]);
+
+  // Verify existing stored token against /auth/me on mount so stale sessions clear cleanly
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    portalApi
+      .getCurrentUser()
+      .then((res) => {
+        if (!active) return;
+        const verified = res.data?.user;
+        if (verified) {
+          const normalized = {
+            ...verified,
+            office: verified.office || verified.officeName || "Zone Administration",
+          };
+          localStorage.setItem(USER_KEY, JSON.stringify(normalized));
+          setUser(normalized);
+        }
+      })
+      .catch(() => {
+        // 401 is handled by interceptor; ignore transient network failure
+      });
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
   const login = async (email, password) => {
     const response = await portalApi.login(email, password);
     const { token: nextToken, user: nextUser } = response.data;
@@ -32,11 +72,14 @@ export function AuthProvider({ children }) {
     return nextUser;
   };
 
-  const logout = () => {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-    setToken(null);
-    setUser(null);
+  const updateProfile = async (payload) => {
+    const response = await portalApi.updateProfile(payload);
+    const updatedUser = response.data?.user;
+    if (updatedUser) {
+      localStorage.setItem(USER_KEY, JSON.stringify(updatedUser));
+      setUser(updatedUser);
+    }
+    return response.data;
   };
 
   return (
@@ -47,6 +90,7 @@ export function AuthProvider({ children }) {
         isAuthenticated: Boolean(token && user),
         login,
         logout,
+        updateProfile,
       }}
     >
       {children}
