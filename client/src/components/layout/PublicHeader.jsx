@@ -36,7 +36,7 @@ export function PublicHeader({
   const portalName =
     portalSettings?.portal_name ||
     portalSettings?.siteName ||
-    "Hadiya Zone Administration — Official Information Portal";
+    "Hadiya Zone Administration — Official Information Website";
 
   const logoUrl = portalSettings?.logo_url || portalSettings?.logoUrl || "";
 
@@ -90,14 +90,14 @@ export function PublicHeader({
 
       {/* Main Sticky Navigation Bar */}
       <header className="bg-[#141416] text-white sticky top-0 z-40 border-b border-zinc-800 shadow-md">
-        <div className="max-w-[1380px] mx-auto px-4 sm:px-8 min-h-[84px] py-2 flex items-center justify-between gap-3">
+        <div className="max-w-[1380px] mx-auto px-3.5 sm:px-8 min-h-[76px] py-2 flex items-center justify-between gap-2 sm:gap-3">
           {/* Official Emblem & Brand */}
           <button
             type="button"
             onClick={() => handleNavClick("home")}
-            className="flex items-center gap-3 text-left cursor-pointer"
+            className="flex items-center gap-2.5 sm:gap-3 text-left cursor-pointer min-w-0"
           >
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-zinc-900 flex items-center justify-center text-white font-black overflow-hidden shrink-0 shadow-xl border-2 border-zinc-700/80 p-1">
+            <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-zinc-900 flex items-center justify-center text-white font-black overflow-hidden shrink-0 shadow-xl border-2 border-zinc-700/80 p-1">
               {logoUrl ? (
                 <img
                   src={getMediaUrl(logoUrl)}
@@ -105,14 +105,14 @@ export function PublicHeader({
                   className="w-full h-full object-contain"
                 />
               ) : (
-                <Landmark className="w-10 h-10 text-zinc-300" />
+                <Landmark className="w-6 h-6 sm:w-8 sm:h-8 text-zinc-300" />
               )}
             </div>
-            <div>
-              <span className="font-extrabold text-sm sm:text-base tracking-wide uppercase block text-white">
+            <div className="min-w-0">
+              <span className="font-extrabold text-sm sm:text-base tracking-wide uppercase block text-white truncate">
                 Hadiya Zone
               </span>
-              <span className="text-[11px] text-[#E89C30] font-extrabold uppercase tracking-widest block">
+              <span className="text-[10px] sm:text-[11px] text-[#E89C30] font-extrabold uppercase tracking-widest block truncate">
                 Administration
               </span>
             </div>
@@ -120,13 +120,13 @@ export function PublicHeader({
 
           {/* Desktop Navigation vs Compact Mobile/Tablet Menu */}
           {!isCompactNav ? (
-            <nav className="hidden lg:flex items-center gap-1">
+            <nav className="hidden xl:flex items-center gap-0.5 flex-wrap justify-end">
               {navItems.map((nav) => (
                 <button
                   type="button"
                   key={nav.id}
                   onClick={() => handleNavClick(nav.id)}
-                  className={`px-3 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition-colors cursor-pointer ${
                     activePage === nav.id
                       ? "bg-[#E89C30] text-[#141416]"
                       : "text-zinc-200 hover:bg-zinc-800 hover:text-white"
@@ -139,7 +139,7 @@ export function PublicHeader({
                 type="button"
                 onClick={() => handleNavClick("search")}
                 className="p-2 rounded-xl text-zinc-200 hover:text-[#E89C30] cursor-pointer ml-1"
-                aria-label="Search Portal"
+                aria-label="Search Website"
               >
                 <Search className="w-4 h-4" />
               </button>
@@ -148,7 +148,7 @@ export function PublicHeader({
 
           {/* Mobile/Tablet Menu Triggers */}
           <div
-            className={`${isCompactNav ? "flex" : "flex lg:hidden"} items-center gap-2`}
+            className={`${isCompactNav ? "flex" : "flex xl:hidden"} items-center gap-2 shrink-0`}
           >
             <button
               type="button"
