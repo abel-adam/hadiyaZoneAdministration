@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Landmark,
   Lock,
@@ -16,6 +17,7 @@ import { portalApi, getMediaUrl } from "../../services/api";
 
 export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
   const { login } = useAuth();
+  const navigate = useNavigate();
 
   // View state: 'LOGIN' | 'FORGOT_PASSWORD'
   const [view, setView] = useState("LOGIN");
@@ -27,7 +29,7 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
     portalApi
       .getHomeData()
       .then((res) => {
-        const s = res.data?.data?.portalSettings;
+        const s = res.data?.data?.settings || res.data?.data?.portalSettings;
         if (s?.logo_url) setLogoUrl(s.logo_url);
       })
       .catch(() => {});
@@ -44,6 +46,14 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
   const [recoveryEmail, setRecoveryEmail] = useState("");
   const [recoverySent, setRecoverySent] = useState(false);
   const [recoveryLoading, setRecoveryLoading] = useState(false);
+
+  const handleBackToPublic = () => {
+    if (onBackToPublic) {
+      onBackToPublic();
+    } else {
+      navigate("/");
+    }
+  };
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -94,54 +104,52 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#141414] flex flex-col justify-between relative overflow-hidden font-sans">
-      {/* Subtle top gold accent bar */}
-      <div className="h-1.5 w-full bg-gradient-to-r from-[#E89C30] via-[#f3b659] to-[#E89C30]" />
-
-      {/* Top Navigation Bar */}
-      <div className="max-w-7xl w-full mx-auto px-4 sm:px-8 pt-6 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-zinc-900 flex items-center justify-center text-white shadow-2xl overflow-hidden border-2 border-zinc-700/80 p-1 shrink-0">
-            {logoUrl ? (
-              <img
-                src={getMediaUrl(logoUrl)}
-                alt="Logo"
-                className="w-full h-full object-contain"
-                onError={() => setLogoUrl("")}
-              />
-            ) : (
-              <Landmark className="w-10 h-10 sm:w-12 sm:h-12 text-zinc-300" />
-            )}
+    <div className="min-h-screen bg-[#FAFAFA] flex flex-col justify-between relative overflow-hidden font-sans">
+      {/* Unified Responsive Top Header Bar */}
+      <header className="relative z-10 w-full bg-[#FFFDF9] border-b-2 border-[#653D34] shadow-xs">
+        <div className="max-w-7xl w-full mx-auto px-3.5 sm:px-8 py-3.5 sm:py-5 min-h-[76px] sm:min-h-[92px] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+            <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-white flex items-center justify-center text-[#653D34] shadow-xs overflow-hidden border border-[#653D34]/25 p-1.5 shrink-0">
+              {logoUrl ? (
+                <img
+                  src={getMediaUrl(logoUrl)}
+                  alt="Official Emblem"
+                  className="w-full h-full object-contain"
+                  onError={() => setLogoUrl("")}
+                />
+              ) : (
+                <Landmark className="w-6 h-6 sm:w-7 sm:h-7 text-[#653D34]" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <span className="text-[#18191C] font-bold text-sm sm:text-lg md:text-xl tracking-tight block truncate">
+                Hadiya Zone Administration
+              </span>
+              <span className="text-[#653D34] text-[11px] sm:text-sm font-medium block truncate">
+                System Management &amp; Official Website Access
+              </span>
+            </div>
           </div>
-          <div>
-            <span className="text-white font-extrabold text-lg sm:text-xl tracking-tight block">
-              Hadiya Zone CMS
-            </span>
-            <span className="text-gray-400 text-xs block">
-              System Administration, Users & Portal Configuration
-            </span>
-          </div>
-        </div>
 
-        {onBackToPublic && (
           <button
             type="button"
-            onClick={onBackToPublic}
-            className="inline-flex items-center gap-2 text-xs font-medium text-gray-300 hover:text-[#E89C30] bg-[#1F1F1F] hover:bg-[#262626] border border-gray-800 px-3.5 py-2 rounded-lg transition"
+            onClick={handleBackToPublic}
+            className="shrink-0 inline-flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-medium text-white bg-[#653D34] hover:bg-[#7E1420] border border-[#653D34] px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-full transition cursor-pointer whitespace-nowrap"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back to Live Portal
+            <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#E5A124]" />
+            <span className="sm:hidden">Website</span>
+            <span className="hidden sm:inline">Back to Live Website</span>
           </button>
-        )}
-      </div>
+        </div>
+      </header>
 
       {/* Center Card */}
-      <div className="flex-1 flex items-center justify-center px-4 py-10">
-        <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-gray-200 overflow-hidden">
+      <div className="relative z-10 flex-1 flex items-center justify-center px-4 py-10">
+        <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border-2 border-[#E5A124] overflow-hidden">
           {view === "LOGIN" ? (
             <div className="p-6 sm:p-8">
-              {/* Prominent Official Emblem on Logon Card */}
-              <div className="w-24 h-24 sm:w-28 sm:h-28 mx-auto mb-5 rounded-full bg-zinc-900 flex items-center justify-center text-white shadow-xl overflow-hidden border-2 border-zinc-700/80 p-1">
+              {/* Prominent Official Emblem on Login Card */}
+              <div className="w-20 h-20 sm:w-22 sm:h-22 mx-auto mb-4 rounded-2xl bg-[#181B20] flex items-center justify-center text-white shadow-xl overflow-hidden border-2 border-[#E5A124] p-2">
                 {logoUrl ? (
                   <img
                     src={getMediaUrl(logoUrl)}
@@ -149,45 +157,49 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
                     className="w-full h-full object-contain"
                   />
                 ) : (
-                  <Landmark className="w-12 h-12 text-zinc-300" />
+                  <Landmark className="w-9 h-9 text-[#E5A124]" />
                 )}
               </div>
 
-              <div className="flex items-center justify-center gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full w-fit mx-auto mb-3">
-                <ShieldCheck className="w-3.5 h-3.5" />
+              <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#971A28] mb-2">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#B45309]" />
                 Centralized Staff Authentication
               </div>
 
-              <h1 className="text-2xl font-extrabold text-[#141414] tracking-tight text-center">
+              <h1 className="text-2xl font-medium text-stone-900 tracking-tight text-center">
                 Administrator Sign In
               </h1>
-              <p className="text-xs text-gray-500 mt-1.5 leading-relaxed text-center">
-                Enter your official credentials. The system will automatically
-                verify your role and open your assigned workspace.
+              <p className="text-xs text-[#525B65] mt-1.5 leading-relaxed text-center font-normal">
+                Enter your official credentials. The system will verify your
+                role and open your assigned workspace.
               </p>
 
               {error && (
-                <div className={`mt-4 p-3 rounded-xl border flex items-start gap-2.5 text-xs ${
-                  error.includes("Too many failed") || error.includes("retry")
-                    ? "bg-amber-50 border-amber-300 text-amber-900"
-                    : "bg-red-50 border-red-200 text-red-700"
-                }`}>
-                  <AlertCircle className={`w-4 h-4 shrink-0 mt-0.5 ${
+                <div
+                  className={`mt-4 p-3 rounded-xl border flex items-start gap-2.5 text-xs ${
                     error.includes("Too many failed") || error.includes("retry")
-                      ? "text-amber-600"
-                      : "text-red-600"
-                  }`} />
-                  <span className="leading-relaxed">{error}</span>
+                      ? "bg-amber-50 border-amber-300 text-amber-900"
+                      : "bg-rose-50 border-rose-200 text-rose-800"
+                  }`}
+                >
+                  <AlertCircle
+                    className={`w-4 h-4 shrink-0 mt-0.5 ${
+                      error.includes("Too many failed") || error.includes("retry")
+                        ? "text-amber-600"
+                        : "text-rose-600"
+                    }`}
+                  />
+                  <span className="leading-relaxed font-normal">{error}</span>
                 </div>
               )}
 
               <form onSubmit={handleLoginSubmit} className="mt-6 space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+                  <label className="block text-xs font-medium text-stone-700 uppercase tracking-wider mb-1.5">
                     Official Email or Username
                   </label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       required
@@ -196,14 +208,14 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="e.g. superadmin@hadiyazone.gov.et"
-                      className="w-full pl-10 pr-4 py-2.5 text-sm bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#E89C30] focus:bg-white text-gray-900 transition"
+                      className="w-full pl-10 pr-4 py-2.5 text-sm bg-white border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#971A28]/35 focus:border-[#971A28] text-stone-900 font-normal transition"
                     />
                   </div>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">
+                    <label className="block text-xs font-medium text-stone-700 uppercase tracking-wider">
                       Password
                     </label>
                     <button
@@ -213,13 +225,13 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
                         setRecoverySent(false);
                         setView("FORGOT_PASSWORD");
                       }}
-                      className="text-xs font-semibold text-[#E89C30] hover:underline"
+                      className="text-xs font-medium text-[#971A28] hover:underline cursor-pointer"
                     >
                       Forgot password?
                     </button>
                   </div>
                   <div className="relative">
-                    <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <Lock className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type={showPassword ? "text" : "password"}
                       required
@@ -228,12 +240,12 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"
-                      className="w-full pl-10 pr-10 py-2.5 text-sm bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#E89C30] focus:bg-white text-gray-900 transition"
+                      className="w-full pl-10 pr-10 py-2.5 text-sm bg-white border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#971A28]/35 focus:border-[#971A28] text-stone-900 font-normal transition"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
                       aria-label="Toggle password visibility"
                     >
                       {showPassword ? (
@@ -248,11 +260,11 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-3 px-4 rounded-xl bg-[#141414] hover:bg-[#262626] text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition disabled:opacity-60"
+                  className="w-full py-3 px-4 rounded-xl bg-[#971A28] hover:bg-[#7E1420] text-white font-semibold text-sm shadow-md flex items-center justify-center gap-2 transition disabled:opacity-60 border border-[#E5A124] cursor-pointer"
                 >
                   {loading ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin text-[#E89C30]" />
+                      <Loader2 className="w-4 h-4 animate-spin text-[#E5A124]" />
                       Authenticating Account...
                     </>
                   ) : (
@@ -269,38 +281,40 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
                   setError("");
                   setView("LOGIN");
                 }}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-600 hover:text-[#141414] mb-4"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#525B65] hover:text-stone-900 mb-4 cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 Back to Sign In
               </button>
 
-              <h1 className="text-xl font-extrabold text-[#141414] tracking-tight">
+              <h1 className="text-xl font-medium text-stone-900 tracking-tight">
                 Reset Administrator Password
               </h1>
-              <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
+              <p className="text-xs text-[#525B65] mt-1.5 leading-relaxed font-normal">
                 Enter your registered official email address. Security
                 verification instructions will be logged for ICT Directorate
                 assistance.
               </p>
 
               {error && (
-                <div className="mt-4 p-3 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs text-red-700">
-                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-xs text-rose-700 font-normal">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <span>{error}</span>
                 </div>
               )}
 
               {recoverySent ? (
-                <div className="mt-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-3">
-                  <div className="flex items-start gap-2.5 text-emerald-800 text-xs font-medium">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <div className="mt-6 p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-3">
+                  <div className="flex items-start gap-2.5 text-stone-800 text-xs font-normal">
+                    <CheckCircle2 className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                     <div>
-                      <p className="font-bold">Recovery Request Logged</p>
-                      <p className="mt-1 text-emerald-700 leading-relaxed">
-                        If <strong>{recoveryEmail}</strong> matches an active
-                        administrator account, a password reset ticket has been
-                        forwarded to the Zone ICT Super Admin.
+                      <p className="font-medium text-stone-900">
+                        Recovery Request Logged
+                      </p>
+                      <p className="mt-1 text-[#525B65] leading-relaxed">
+                        If <span className="font-medium text-stone-900">{recoveryEmail}</span>{" "}
+                        matches an active administrator account, a password reset
+                        ticket has been forwarded to the Zone ICT Super Admin.
                       </p>
                     </div>
                   </div>
@@ -310,7 +324,7 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
                       setRecoverySent(false);
                       setView("LOGIN");
                     }}
-                    className="w-full py-2.5 rounded-lg bg-[#141414] text-white text-xs font-bold hover:bg-[#262626] transition"
+                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#181B20] to-[#3B2025] text-white text-xs font-medium hover:brightness-110 transition cursor-pointer"
                   >
                     Return to Sign In
                   </button>
@@ -318,18 +332,18 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
               ) : (
                 <form onSubmit={handleForgotSubmit} className="mt-6 space-y-4">
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+                    <label className="block text-xs font-medium text-stone-700 uppercase tracking-wider mb-1.5">
                       Registered Official Email
                     </label>
                     <div className="relative">
-                      <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="email"
                         required
                         value={recoveryEmail}
                         onChange={(e) => setRecoveryEmail(e.target.value)}
                         placeholder="your.name@hadiyazone.gov.et"
-                        className="w-full pl-10 pr-4 py-2.5 text-sm bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#E89C30] focus:bg-white text-gray-900 transition"
+                        className="w-full pl-10 pr-4 py-2.5 text-sm bg-white border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#971A28]/35 focus:border-[#971A28] text-stone-900 font-normal transition"
                       />
                     </div>
                   </div>
@@ -337,7 +351,7 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
                   <button
                     type="submit"
                     disabled={recoveryLoading}
-                    className="w-full py-3 px-4 rounded-xl bg-[#E89C30] hover:bg-[#d68b22] text-[#141414] font-bold text-sm shadow-md flex items-center justify-center gap-2 transition disabled:opacity-60"
+                    className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#6B141E] to-[#8C1C29] hover:brightness-115 text-white font-medium text-sm shadow-md flex items-center justify-center gap-2 transition disabled:opacity-60 cursor-pointer"
                   >
                     {recoveryLoading ? (
                       <>
@@ -353,15 +367,15 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
             </div>
           )}
 
-          <div className="bg-gray-50 px-6 py-3.5 border-t border-gray-200 flex items-center justify-between text-[11px] text-gray-500">
+          <div className="bg-stone-100 px-6 py-3.5 border-t border-stone-200 flex items-center justify-between text-[11px] text-stone-600 font-normal">
             <span>Hadiya Zone ICT Directorate</span>
-            <span>Constant-Time Auth & Brute-Force Rate Limiting</span>
+            <span>Rate-Limited Secure Access</span>
           </div>
         </div>
       </div>
 
       {/* Footer */}
-      <div className="text-center pb-5 text-xs text-gray-500">
+      <div className="relative z-10 text-center pb-5 text-xs text-stone-600 font-normal">
         © {new Date().getFullYear()} Hadiya Zone Administration. Authorized
         Personnel Only.
       </div>
