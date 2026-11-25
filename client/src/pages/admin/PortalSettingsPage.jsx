@@ -44,7 +44,7 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
           });
         }
       } catch (err) {
-        console.error("Error fetching portal settings:", err);
+        console.error("Error fetching system settings:", err);
       } finally {
         setLoading(false);
       }
@@ -58,30 +58,29 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
 
     setUploadingLogo(true);
     setStatusMsg(null);
+
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("title", "Official Portal Emblem");
-      fd.append("category", "Branding");
+      const uploadForm = new FormData();
+      uploadForm.append("file", file);
+      uploadForm.append("title", "Official Website Emblem");
+      uploadForm.append("caption", "Hadiya Zone Official Emblem");
 
-      const res = await portalApi.uploadImage(fd);
-      const uploaded = res.data?.data;
-      if (uploaded) {
-        const nextLogoUrl = uploaded.file_path;
-        const nextLogoId = uploaded.id;
+      const uploadRes = await portalApi.uploadImage(uploadForm);
+      const media = uploadRes.data?.data;
 
+      if (media?.id) {
+        const uploadedPath = media.filePath || media.file_path || "";
         setFormData((prev) => ({
           ...prev,
-          logoMediaId: nextLogoId,
-          logoUrl: nextLogoUrl,
+          logoMediaId: media.id,
+          logoUrl: uploadedPath,
         }));
 
-        // Immediately update MySQL portal_settings so the change takes effect right away!
         try {
           await portalApi.updatePortalSettings({
             portalName: formData.portalName,
             portalDescription: formData.portalDescription,
-            logoMediaId: nextLogoId,
+            logoMediaId: media.id,
             contactEmail: formData.contactEmail,
             contactPhone: formData.contactPhone,
             secondaryPhone: formData.secondaryPhone,
@@ -90,18 +89,17 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
 
           setStatusMsg({
             type: "success",
-            text: "Official emblem updated and applied immediately across the entire portal!",
+            text: "Emblem updated and saved.",
           });
 
-          // Instantly notify parent admin shell so the top header updates with zero delay!
           if (onSettingsUpdated) {
-            onSettingsUpdated(nextLogoUrl);
+            onSettingsUpdated(uploadedPath);
           }
         } catch (updateErr) {
-          console.warn("Could not auto-save portal settings:", updateErr);
+          console.warn("Could not auto-save website settings:", updateErr);
           setStatusMsg({
             type: "success",
-            text: 'Official emblem uploaded. Click "Save Portal Configuration" below to apply.',
+            text: 'Official emblem uploaded. Click "Save Website Settings" below to apply.',
           });
         }
       }
@@ -134,14 +132,14 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
       });
       setStatusMsg({
         type: "success",
-        text: "Portal configuration saved to MySQL and reflected across the public website.",
+        text: "Website settings saved successfully.",
       });
       if (onSettingsUpdated) onSettingsUpdated();
     } catch (err) {
       setStatusMsg({
         type: "error",
         text:
-          err.response?.data?.message || "Failed to update portal settings.",
+          err.response?.data?.message || "Failed to update website settings.",
       });
     } finally {
       setSaving(false);
@@ -150,34 +148,36 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
 
   if (loading) {
     return (
-      <div className="py-20 flex flex-col items-center justify-center text-gray-400 gap-2">
-        <Loader2 className="w-6 h-6 animate-spin text-[#E89C30]" />
-        <span className="text-xs">Loading portal configuration...</span>
+      <div className="py-20 flex flex-col items-center justify-center text-stone-400 gap-2.5">
+        <Loader2 className="w-6 h-6 animate-spin text-rose-600" />
+        <span className="text-sm font-normal">Loading system settings...</span>
       </div>
     );
   }
 
   return (
-    <div className="max-w-4xl space-y-6">
-      <div className="bg-white rounded-2xl border border-gray-200/80 p-5 sm:p-6 shadow-sm">
-        <span className="text-[11px] font-bold uppercase tracking-widest text-[#E89C30]">
-          SUPER ADMIN CONFIGURATION
-        </span>
-        <h1 className="text-xl sm:text-2xl font-extrabold text-[#141414] mt-1">
-          Official Portal Settings
-        </h1>
-        <p className="text-xs text-gray-500 mt-1">
-          Update the official portal title, emblem, headquarters contact
-          details, and description displayed in the public header and footer.
-        </p>
+    <div className="space-y-5 pb-10">
+      <div className="relative overflow-hidden bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-[0_8px_28px_-12px_rgba(28,25,23,0.08)]">
+        <div className="relative z-10">
+          <span className="text-xs font-medium uppercase tracking-wider text-rose-700">
+            Super Admin Configuration
+          </span>
+          <h1 className="text-2xl sm:text-[28px] font-normal text-stone-900 mt-1">
+            System Settings
+          </h1>
+          <p className="text-sm text-stone-600 mt-1 font-normal">
+            Update the official website title, emblem, headquarters contact
+            details, and description displayed across the public website.
+          </p>
+        </div>
       </div>
 
       {statusMsg && (
         <div
-          className={`p-4 rounded-xl border text-xs font-bold flex items-center gap-2.5 ${
+          className={`p-4 rounded-2xl border text-sm font-medium flex items-center gap-2.5 ${
             statusMsg.type === "success"
               ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-              : "bg-red-50 border-red-200 text-red-700"
+              : "bg-rose-50 border-rose-200 text-rose-700"
           }`}
         >
           {statusMsg.type === "success" ? (
@@ -191,34 +191,34 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
 
       <form
         onSubmit={handleSubmit}
-        className="bg-white rounded-2xl border border-gray-200/80 p-5 sm:p-7 shadow-sm space-y-6"
+        className="bg-white rounded-3xl border border-stone-200/80 p-6 sm:p-7 shadow-[0_6px_24px_-10px_rgba(28,25,23,0.06)] space-y-6"
       >
         {/* Official Emblem Upload */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-5 pb-6 border-b border-gray-100">
-          <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-zinc-900 flex items-center justify-center overflow-hidden border border-zinc-300 shadow-md shrink-0">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-5 pb-6 border-b border-stone-100">
+          <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#24211E] flex items-center justify-center overflow-hidden border border-stone-300 shadow-xs shrink-0">
             {formData.logoUrl ? (
               <img
                 src={getMediaUrl(formData.logoUrl)}
-                alt="Portal Emblem"
+                alt="Website Emblem"
                 className="w-full h-full object-contain p-1.5"
               />
             ) : (
-              <Landmark className="w-12 h-12 text-zinc-400" />
+              <Landmark className="w-12 h-12 text-amber-300" />
             )}
           </div>
           <div className="space-y-2">
-            <p className="text-xs font-extrabold text-[#141414]">
+            <p className="text-sm font-medium text-stone-900">
               Official Administration Emblem / Logo
             </p>
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-stone-500 font-normal">
               Accepted formats: PNG, JPG, WebP (Max 5MB). Appears in the top
               navigation bar and footer.
             </p>
-            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#141414] text-xs font-bold cursor-pointer transition">
+            <label className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-800 text-sm font-medium cursor-pointer transition">
               {uploadingLogo ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                <Upload className="w-3.5 h-3.5" />
+                <Upload className="w-4 h-4 text-rose-600" />
               )}
               <span>
                 {uploadingLogo ? "Uploading..." : "Upload New Emblem"}
@@ -233,11 +233,11 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
           </div>
         </div>
 
-        {/* Portal Name & Description */}
+        {/* Website Name & Description */}
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
-              Official Portal Name *
+            <label className="block text-xs font-medium text-stone-700 uppercase tracking-wider mb-1.5">
+              Official Website Name *
             </label>
             <input
               type="text"
@@ -246,13 +246,13 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
               onChange={(e) =>
                 setFormData({ ...formData, portalName: e.target.value })
               }
-              className="w-full px-4 py-2.5 text-sm bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#E89C30]"
+              className="w-full px-4 py-2.5 text-sm bg-[#FAF8F5] border border-stone-300 rounded-2xl focus:outline-none focus:border-amber-500 font-normal"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
-              Official Portal Description *
+            <label className="block text-xs font-medium text-stone-700 uppercase tracking-wider mb-1.5">
+              Official Website Description *
             </label>
             <textarea
               rows={3}
@@ -261,7 +261,7 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
               onChange={(e) =>
                 setFormData({ ...formData, portalDescription: e.target.value })
               }
-              className="w-full px-4 py-2.5 text-sm bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#E89C30]"
+              className="w-full px-4 py-2.5 text-sm bg-[#FAF8F5] border border-stone-300 rounded-2xl focus:outline-none focus:border-amber-500 font-normal"
             />
           </div>
         </div>
@@ -269,7 +269,7 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
         {/* Contact Details */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+            <label className="block text-xs font-medium text-stone-700 uppercase tracking-wider mb-1.5">
               Primary Contact Email *
             </label>
             <input
@@ -279,12 +279,12 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
               onChange={(e) =>
                 setFormData({ ...formData, contactEmail: e.target.value })
               }
-              className="w-full px-4 py-2.5 text-sm bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#E89C30]"
+              className="w-full px-4 py-2.5 text-sm bg-[#FAF8F5] border border-stone-300 rounded-2xl focus:outline-none focus:border-amber-500 font-normal"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+            <label className="block text-xs font-medium text-stone-700 uppercase tracking-wider mb-1.5">
               Primary Telephone *
             </label>
             <input
@@ -294,12 +294,12 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
               onChange={(e) =>
                 setFormData({ ...formData, contactPhone: e.target.value })
               }
-              className="w-full px-4 py-2.5 text-sm bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#E89C30]"
+              className="w-full px-4 py-2.5 text-sm bg-[#FAF8F5] border border-stone-300 rounded-2xl focus:outline-none focus:border-amber-500 font-normal"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+            <label className="block text-xs font-medium text-stone-700 uppercase tracking-wider mb-1.5">
               Secondary Telephone
             </label>
             <input
@@ -308,12 +308,12 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
               onChange={(e) =>
                 setFormData({ ...formData, secondaryPhone: e.target.value })
               }
-              className="w-full px-4 py-2.5 text-sm bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#E89C30]"
+              className="w-full px-4 py-2.5 text-sm bg-[#FAF8F5] border border-stone-300 rounded-2xl focus:outline-none focus:border-amber-500 font-normal"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+            <label className="block text-xs font-medium text-stone-700 uppercase tracking-wider mb-1.5">
               Headquarters Physical Address *
             </label>
             <input
@@ -323,23 +323,23 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
               onChange={(e) =>
                 setFormData({ ...formData, contactAddress: e.target.value })
               }
-              className="w-full px-4 py-2.5 text-sm bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#E89C30]"
+              className="w-full px-4 py-2.5 text-sm bg-[#FAF8F5] border border-stone-300 rounded-2xl focus:outline-none focus:border-amber-500 font-normal"
             />
           </div>
         </div>
 
-        <div className="pt-4 border-t border-gray-100 flex justify-end">
+        <div className="pt-4 border-t border-stone-100 flex justify-end">
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#141414] hover:bg-[#262626] text-[#E89C30] text-xs font-extrabold shadow-md transition disabled:opacity-60"
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#24211E] hover:bg-[#1A1816] text-white text-sm font-medium shadow-xs transition disabled:opacity-60 cursor-pointer"
           >
             {saving ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
             ) : (
-              <Save className="w-4 h-4" />
+              <Save className="w-4 h-4 text-amber-400" />
             )}
-            Save Portal Configuration
+            <span>Save Website Settings</span>
           </button>
         </div>
       </form>
