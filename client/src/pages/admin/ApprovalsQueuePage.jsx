@@ -103,24 +103,23 @@ export default function ApprovalsQueuePage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 pb-10">
       {/* Header Banner */}
-      <div className="bg-white rounded-2xl border border-gray-200/80 p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <span className="text-[11px] font-bold uppercase tracking-widest text-[#E89C30]">
-            WORKFLOW & QUALITY ASSURANCE
+      <div className="relative overflow-hidden bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-[0_8px_28px_-12px_rgba(28,25,23,0.08)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="relative z-10">
+          <span className="text-xs font-medium uppercase tracking-wider text-rose-700">
+            Workflow & Quality Assurance
           </span>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#141414] mt-1">
+          <h1 className="text-2xl sm:text-[28px] font-normal text-stone-900 mt-1">
             Content Approval Queue
           </h1>
-          <p className="text-xs text-gray-500 mt-1">
-            Inspect Editor submissions using the 10-point verification desk
-            before public release.
+          <p className="text-sm text-stone-600 mt-1 font-normal">
+            Review editor submissions using the verification checklist before publishing.
           </p>
         </div>
 
         {/* Status Filter Pills */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="relative z-10 flex flex-wrap items-center gap-2">
           {[
             { id: "PENDING_REVIEW", label: "Pending Review" },
             { id: "RETURNED", label: "Returned" },
@@ -132,10 +131,10 @@ export default function ApprovalsQueuePage() {
               key={tab.id}
               type="button"
               onClick={() => setFilterStatus(tab.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+              className={`px-3.5 py-2 rounded-full text-xs font-medium transition cursor-pointer ${
                 filterStatus === tab.id
-                  ? "bg-[#141414] text-[#E89C30]"
-                  : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                  ? "bg-[#24211E] text-white shadow-sm"
+                  : "bg-white/90 border border-stone-200/80 text-stone-600 hover:bg-stone-100"
               }`}
             >
               {tab.label}
@@ -173,7 +172,7 @@ export default function ApprovalsQueuePage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search title, module, or author..."
-              className="w-full pl-10 pr-4 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#E89C30]"
+              className="w-full pl-10 pr-4 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
             />
           </div>
           <span className="text-xs font-bold text-gray-500">
@@ -183,7 +182,7 @@ export default function ApprovalsQueuePage() {
 
         {loading ? (
           <div className="py-16 flex flex-col items-center justify-center text-gray-400 gap-2">
-            <Loader2 className="w-6 h-6 animate-spin text-[#E89C30]" />
+            <Loader2 className="w-6 h-6 animate-spin text-red-600" />
             <span className="text-xs font-medium">
               Loading submissions from MySQL...
             </span>
@@ -240,7 +239,7 @@ export default function ApprovalsQueuePage() {
                             : item.status === "PENDING_REVIEW"
                               ? "bg-amber-100 text-amber-800"
                               : item.status === "RETURNED"
-                                ? "bg-sky-100 text-sky-800"
+                                ? "bg-stone-100 text-stone-700"
                                 : "bg-rose-100 text-rose-800"
                         }`}
                       >
@@ -255,9 +254,9 @@ export default function ApprovalsQueuePage() {
                           setReviewComment("");
                           setFeedbackBanner(null);
                         }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#141414] hover:bg-[#262626] text-white text-xs font-bold transition"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F1117] hover:bg-black text-white text-xs font-bold transition cursor-pointer"
                       >
-                        <Eye className="w-3.5 h-3.5 text-[#E89C30]" />
+                        <Eye className="w-3.5 h-3.5 text-red-500" />
                         Inspect (10-Point)
                       </button>
                     </td>
@@ -271,12 +270,12 @@ export default function ApprovalsQueuePage() {
 
       {/* 10-Point Read-Only Approver Inspection Modal */}
       {selectedItem && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-gray-200 overflow-hidden my-8">
             {/* Modal Header */}
-            <div className="bg-[#141414] text-white px-6 py-4 flex items-center justify-between">
+            <div className="bg-[#0F1117] text-white px-6 py-4 flex items-center justify-between">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-[#E89C30]">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-red-400">
                   10-POINT APPROVER VERIFICATION DESK
                 </span>
                 <h3 className="text-base font-extrabold mt-0.5">
@@ -331,7 +330,7 @@ export default function ApprovalsQueuePage() {
                   <span className="text-gray-400 font-semibold block">
                     5. Priority Level
                   </span>
-                  <span className="font-bold text-[#E89C30]">
+                  <span className="font-bold text-red-600">
                     {selectedItem.priority_level || "NORMAL"}
                   </span>
                 </div>
@@ -444,7 +443,7 @@ export default function ApprovalsQueuePage() {
                     value={reviewComment}
                     onChange={(e) => setReviewComment(e.target.value)}
                     placeholder="Provide clear verification notes or revision instructions for the Editor..."
-                    className="w-full p-3 text-xs bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#E89C30]"
+                    className="w-full p-3 text-xs bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
                   />
 
                   <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
