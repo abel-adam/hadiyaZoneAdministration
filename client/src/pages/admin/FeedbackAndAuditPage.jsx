@@ -69,48 +69,48 @@ export default function FeedbackAndAuditPage({ initialView = "FEEDBACK" }) {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 pb-10">
       {/* Header */}
-      <div className="bg-white rounded-2xl border border-gray-200/80 p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <span className="text-[11px] font-bold uppercase tracking-widest text-[#E89C30]">
-            TRANSPARENCY & OVERSIGHT
+      <div className="relative overflow-hidden bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-[0_8px_28px_-12px_rgba(28,25,23,0.08)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="relative z-10">
+          <span className="text-xs font-medium uppercase tracking-wider text-rose-700">
+            Transparency & Oversight
           </span>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#141414] mt-1">
+          <h1 className="text-2xl sm:text-[28px] font-normal text-stone-900 mt-1">
             {view === "FEEDBACK"
-              ? "Citizen Feedback & Inquiries Inbox"
-              : "Immutable System Audit Logs"}
+              ? "Citizen Feedback & Inquiries"
+              : "System Audit Logs"}
           </h1>
-          <p className="text-xs text-gray-500 mt-1">
+          <p className="text-sm text-stone-600 mt-1 font-normal">
             {view === "FEEDBACK"
-              ? "Review citizen submissions tracked by reference code and update resolution status."
-              : "Chronological record of all administrative logins, content reviews, and configuration changes."}
+              ? "Review citizen submissions and update resolution status."
+              : "Chronological record of administrative logins, content reviews, and settings changes."}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="relative z-10 flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setView("FEEDBACK")}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition ${
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-medium transition cursor-pointer ${
               view === "FEEDBACK"
-                ? "bg-[#141414] text-[#E89C30]"
-                : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                ? "bg-[#24211E] text-white shadow-sm"
+                : "bg-white/90 border border-stone-200/80 text-stone-600 hover:bg-stone-100"
             }`}
           >
-            <MessageSquare className="w-3.5 h-3.5" />
+            <MessageSquare className="w-3.5 h-3.5 text-rose-400" />
             Citizen Feedback ({feedbackList.length})
           </button>
           <button
             type="button"
             onClick={() => setView("AUDIT")}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition ${
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-medium transition cursor-pointer ${
               view === "AUDIT"
-                ? "bg-[#141414] text-[#E89C30]"
-                : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                ? "bg-[#24211E] text-white shadow-sm"
+                : "bg-white/90 border border-stone-200/80 text-stone-600 hover:bg-stone-100"
             }`}
           >
-            <History className="w-3.5 h-3.5" />
+            <History className="w-3.5 h-3.5 text-amber-400" />
             System Audit Logs ({auditLogs.length})
           </button>
         </div>
@@ -130,14 +130,14 @@ export default function FeedbackAndAuditPage({ initialView = "FEEDBACK" }) {
                   ? "Search reference code or subject..."
                   : "Search actor, action, or target..."
               }
-              className="w-full pl-10 pr-4 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#E89C30]"
+              className="w-full pl-10 pr-4 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
             />
           </div>
         </div>
 
         {loading ? (
           <div className="py-16 flex flex-col items-center justify-center text-gray-400 gap-2">
-            <Loader2 className="w-6 h-6 animate-spin text-[#E89C30]" />
+            <Loader2 className="w-6 h-6 animate-spin text-red-600" />
             <span className="text-xs">Loading records...</span>
           </div>
         ) : view === "FEEDBACK" ? (
@@ -154,7 +154,7 @@ export default function FeedbackAndAuditPage({ initialView = "FEEDBACK" }) {
                 >
                   <div className="space-y-1.5 max-w-2xl">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-md bg-[#141414] text-[#E89C30] font-mono text-[11px] font-bold">
+                      <span className="px-2.5 py-0.5 rounded-md bg-[#0F1117] text-red-400 font-mono text-[11px] font-bold border border-zinc-700">
                         {item.reference_code}
                       </span>
                       <span className="px-2.5 py-0.5 rounded-md bg-gray-100 text-gray-700 text-[10px] font-bold uppercase">
@@ -183,7 +183,7 @@ export default function FeedbackAndAuditPage({ initialView = "FEEDBACK" }) {
                       onChange={(e) =>
                         handleStatusChange(item.id, e.target.value)
                       }
-                      className="px-3 py-2 rounded-xl text-xs font-bold border border-gray-300 bg-white text-[#141414] focus:outline-none focus:ring-2 focus:ring-[#E89C30]"
+                      className="px-3 py-2 rounded-xl text-xs font-bold border border-gray-300 bg-white text-[#141414] focus:outline-none focus:ring-2 focus:ring-red-500 cursor-pointer"
                     >
                       <option value="NEW">NEW</option>
                       <option value="UNDER_REVIEW">UNDER REVIEW</option>
@@ -217,7 +217,7 @@ export default function FeedbackAndAuditPage({ initialView = "FEEDBACK" }) {
                       {log.actor_name || "System"}
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className="px-2 py-0.5 rounded bg-[#141414] text-[#E89C30] text-[10px] font-extrabold uppercase">
+                      <span className="px-2 py-0.5 rounded bg-[#0F1117] text-white text-[10px] font-extrabold uppercase border border-zinc-700">
                         {log.actor_role || "SYSTEM"}
                       </span>
                     </td>
