@@ -41,6 +41,7 @@ router.get("/", (_req, res) => {
 // ============================================================================
 router.post("/auth/login", loginRateLimiter, authController.login);
 router.get("/auth/me", authenticateToken, authController.getCurrentUser);
+router.put("/auth/profile", authenticateToken, authController.updateProfile);
 router.put(
   "/auth/change-password",
   authenticateToken,
@@ -51,6 +52,16 @@ router.put(
 // 2. PUBLIC PORTAL ROUTES (Unauthenticated — PUBLISHED content only)
 // ============================================================================
 router.get("/public/home", publicController.getHomeData);
+router.get("/public/settings", publicController.getPortalSettings);
+router.get("/public/news", publicController.getNews);
+router.get("/public/announcements", publicController.getAnnouncements);
+router.get("/public/events", publicController.getEvents);
+router.get("/public/services", publicController.getServices);
+router.get("/public/tourism", publicController.getTourism);
+router.get("/public/documents", publicController.getDocuments);
+router.get("/public/initiatives", publicController.getInitiatives);
+router.get("/public/gallery", publicController.getGallery);
+router.get("/public/search", publicController.globalSearch);
 router.get("/public/contents", publicController.getPublicContents);
 router.get("/public/contents/:slug", publicController.getPublicContentBySlug);
 router.get("/public/offices", publicController.getPublicOffices);
@@ -100,13 +111,13 @@ router.get(
 router.post(
   "/admin/contents",
   authenticateToken,
-  requireRole("SUPER_ADMIN", "EDITOR"),
+  requireRole("SUPER_ADMIN", "EDITOR", "APPROVER"),
   adminController.createContent,
 );
 router.put(
   "/admin/contents/:id",
   authenticateToken,
-  requireRole("SUPER_ADMIN", "EDITOR"),
+  requireRole("SUPER_ADMIN", "EDITOR", "APPROVER"),
   adminController.updateContent,
 );
 router.delete(
@@ -163,6 +174,12 @@ router.put(
   authenticateToken,
   requireRole("SUPER_ADMIN"),
   adminController.updateUser,
+);
+router.delete(
+  "/admin/users/:id",
+  authenticateToken,
+  requireRole("SUPER_ADMIN"),
+  adminController.deleteUser,
 );
 
 // Citizen Feedback Management (`SUPER_ADMIN` exclusively)
