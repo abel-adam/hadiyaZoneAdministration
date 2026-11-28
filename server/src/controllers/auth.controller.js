@@ -54,7 +54,7 @@ async function login(req, res) {
        FROM users u
        INNER JOIN roles r ON u.role_id = r.id
        LEFT JOIN departments d ON u.department_id = d.id
-       WHERE u.email = ? OR u.username = ?
+       WHERE LOWER(TRIM(u.email)) = LOWER(?) OR LOWER(TRIM(u.username)) = LOWER(?)
        LIMIT 1`,
       [trimmedIdentifier, trimmedIdentifier],
     );
@@ -310,8 +310,134 @@ async function getCurrentUser(req, res) {
   });
 }
 
+/**
+ * PUT /api/auth/profile
+ * Allows the currently logged-in administrator to update their own profile details
+ * (full name, email, and optionally password).
+ */
+async function updateProfile(req, res) {
+  try {
+    const { fullName, email, currentPassword, newPassword } = req.body;
+
+    if (!fullName || typeof fullName !== "string" || !fullName.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Full name is required.",
+      });
+    }
+
+    if (!email || typeof email !== "string" || !email.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Official email is required.",
+      });
+    }
+
+    const cleanName = fullName.trim();
+    const cleanEmail = email.trim();
+
+    // Check email uniqueness against other accounts
+    const [duplicates] = await pool.execute(
+      `SELECT id FROM users WHERE email = ? AND id != ? LIMIT 1`,
+      [cleanEmail, req.user.id],
+    );
+    if (duplicates.length > 0) {
+      return res.status(409).json({
+        success: false,
+        message: "That email address is already assigned to another account.",
+      });
+    }
+
+    let passwordHashUpdate = null;
+    if (newPassword && typeof newPassword === "string" && newPassword.trim()) {
+      if (!currentPassword) {
+        return res.status(400).json({
+          success: false,
+          message: "Current password is required to set a new password.",
+        });
+      }
+
+      const [userRows] = await pool.execute(
+        `SELECT password_hash FROM users WHERE id = ? LIMIT 1`,
+        [req.user.id],
+      );
+      if (userRows.length === 0) {
+        return res.status(404).json({ success: false, message: "User not found." });
+      }
+
+      const validCurrent = await bcrypt.compare(currentPassword, userRows[0].password_hash);
+      if (!validCurrent) {
+        return res.status(400).json({
+          success: false,
+          message: "Current password is incorrect.",
+        });
+      }
+
+      const policyCheck = validatePasswordPolicy(newPassword);
+      if (!policyCheck.isValid) {
+        return res.status(400).json({
+          success: false,
+          message: policyCheck.message,
+        });
+      }
+
+      passwordHashUpdate = await bcrypt.hash(newPassword, 10);
+    }
+
+    await pool.execute(
+      `UPDATE users
+       SET full_name = ?,
+           email = ?,
+           password_hash = COALESCE(?, password_hash)
+       WHERE id = ?`,
+      [cleanName, cleanEmail, passwordHashUpdate, req.user.id],
+    );
+
+    const [updatedRows] = await pool.execute(
+      `SELECT u.id, u.full_name, u.username, u.email, u.department_id,
+              r.role_name, d.office_name
+       FROM users u
+       INNER JOIN roles r ON u.role_id = r.id
+       LEFT JOIN departments d ON u.department_id = d.id
+       WHERE u.id = ? LIMIT 1`,
+      [req.user.id],
+    );
+
+    const updated = updatedRows[0];
+
+    await logAudit({
+      userId: req.user.id,
+      action: `Updated Own Profile${passwordHashUpdate ? " & Password" : ""}`,
+      targetType: "USER",
+      targetId: req.user.id,
+      targetTitle: updated.full_name,
+    });
+
+    return res.json({
+      success: true,
+      message: "Profile updated successfully.",
+      user: {
+        id: updated.id,
+        fullName: updated.full_name,
+        username: updated.username,
+        email: updated.email,
+        role: updated.role_name,
+        departmentId: updated.department_id,
+        office: updated.office_name || "Zone Administration",
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Failed to update profile.",
+      error: error.message,
+    });
+  }
+}
+
 module.exports = {
   login,
   changePassword,
   getCurrentUser,
+  updateProfile,
 };
