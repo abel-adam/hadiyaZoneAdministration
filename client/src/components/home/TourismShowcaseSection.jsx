@@ -5,7 +5,7 @@ import { MapPin, ArrowRight } from "lucide-react";
 import { getUploadsUrl } from "../../services/portalService";
 import { useLanguage } from "../../context/LanguageContext";
 
-const FALLBACK_TOURISM_PHOTO = "/images/lake-boyo-highlands.jpg";
+const FALLBACK_TOURISM_PHOTO = "/images/lake-boyo-highlands.webp";
 
 export const TourismShowcaseSection = ({ tourism = [] }) => {
   const { t } = useLanguage();
@@ -14,24 +14,48 @@ export const TourismShowcaseSection = ({ tourism = [] }) => {
   return (
     <section
       aria-label="Hadiya Tourism & Heritage Showcase"
-      className="relative overflow-hidden py-16 md:py-20 bg-white border-t border-stone-200 text-stone-900"
+      className="relative overflow-hidden py-16 md:py-20 bg-gradient-to-br from-[#B91C1C] via-[#5E0B15] to-[#0B0B0D] text-white border-y border-[#0B0B0D]"
     >
+      {/* Hadiya cultural dress (red, black & white striped weave) backdrop */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-[0.18]"
+        style={{
+          backgroundImage:
+            "repeating-linear-gradient(0deg, #C8102E 0px, #C8102E 6px, #0B0B0D 6px, #0B0B0D 12px, #FFFFFF 12px, #FFFFFF 14px, #0B0B0D 14px, #0B0B0D 18px)",
+        }}
+      />
+      {/* Top & bottom authentic woven hem bands */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-2.5"
+        style={{
+          background:
+            "linear-gradient(90deg, #C8102E 0%, #C8102E 22%, #0B0B0D 22%, #0B0B0D 34%, #FFFFFF 34%, #FFFFFF 42%, #0B0B0D 42%, #0B0B0D 54%, #B91C1C 54%, #B91C1C 76%, #0B0B0D 76%, #0B0B0D 88%, #FFFFFF 88%, #FFFFFF 94%, #C8102E 94%, #C8102E 100%)",
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-2.5"
+        style={{
+          background:
+            "linear-gradient(90deg, #FFFFFF 0%, #FFFFFF 8%, #0B0B0D 8%, #0B0B0D 22%, #C8102E 22%, #C8102E 48%, #0B0B0D 48%, #0B0B0D 60%, #FFFFFF 60%, #FFFFFF 68%, #B91C1C 68%, #B91C1C 100%)",
+        }}
+      />
+
       <div className="relative z-10 mx-auto max-w-[1240px] px-4 sm:px-6">
         <div className="mb-10 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
           <div>
-            <h2 className="text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl lg:text-4xl">
+            <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl lg:text-4xl">
               {t("tourismTitle1", "Experience the")}{" "}
-              <span className="font-editorial text-[#971A28]">
+              <span className="font-editorial text-[#FBBF24]">
                 {t("tourismTitle2", "Wonders of Hadiya")}
               </span>
             </h2>
-            <p className="mt-1.5 text-sm text-stone-600 font-normal sm:text-base max-w-xl">
-              {t("tourismSub")}
-            </p>
           </div>
           <Link
             to="/tourism"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#971A28] hover:text-[#7E1420] transition w-fit"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#FDE68A] hover:text-white transition w-fit"
           >
             {t("exploreAllDestinations", "Explore All Destinations")} <ArrowRight size={15} />
           </Link>

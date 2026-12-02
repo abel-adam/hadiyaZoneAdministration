@@ -35,14 +35,11 @@ export const OfficesPreviewSection = ({ offices = [] }) => {
         <div className="mb-10 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
           <div>
             <h2 className="text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl lg:text-4xl">
-              {t("officesTitle1", "Sector Departments &")}{" "}
+              {t("officesTitle1", "Government Offices &")}{" "}
               <span className="font-editorial text-[#971A28]">
-                {t("officesTitle2", "Administrative Offices")}
+                {t("officesTitle2", "Departments")}
               </span>
             </h2>
-            <p className="mt-1.5 text-sm text-stone-600 font-normal sm:text-base max-w-xl">
-              Connect directly with departmental heads, woreda branch contacts, and public service bureaus.
-            </p>
           </div>
           <Link
             to="/offices"

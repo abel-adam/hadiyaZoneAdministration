@@ -10,23 +10,32 @@ export const NoticeTicker = ({ announcements = [] }) => {
   }
 
   const renderNoticeSet = (prefix) =>
-    announcements.map((item, idx) => (
-      <Link
-        key={`${prefix}-${item?.id || idx}`}
-        to={item?.slug ? `/news/${item.slug}` : "/announcements"}
-        className="inline-flex shrink-0 items-center gap-3 pr-10 text-sm text-white hover:text-[#FDE68A] transition"
-      >
-        <span className="font-semibold hover:underline">{item?.title}</span>
-        {item?.summary && (
-          <span className="text-xs text-stone-200 font-normal">
-            — {item.summary}
+    announcements.map((item, idx) => {
+      const isBid = item?.announcement_kind === "PROCUREMENT_BID";
+      const targetUrl = isBid
+        ? `/procurement?bid=${encodeURIComponent(item?.slug || item?.bid_reference || item?.id)}`
+        : item?.slug
+          ? `/news/${item.slug}`
+          : "/procurement";
+
+      return (
+        <Link
+          key={`${prefix}-${item?.id || idx}`}
+          to={targetUrl}
+          className="inline-flex shrink-0 items-center gap-3 pr-10 text-sm text-white hover:text-[#FDE68A] transition"
+        >
+          <span className="font-semibold hover:underline">{item?.title}</span>
+          {item?.summary && (
+            <span className="text-xs text-stone-200 font-normal">
+              — {item.summary}
+            </span>
+          )}
+          <span className="text-[#E5A124] pl-4" aria-hidden="true">
+            •
           </span>
-        )}
-        <span className="text-[#E5A124] pl-4" aria-hidden="true">
-          •
-        </span>
-      </Link>
-    ));
+        </Link>
+      );
+    });
 
   return (
     <aside

@@ -13,6 +13,10 @@ import {
   Sparkles,
   Landmark,
   Building2,
+  Briefcase,
+  Gavel,
+  Search,
+  ZoomIn,
 } from "lucide-react";
 import {
   PageTransition,
@@ -20,13 +24,15 @@ import {
   StaggerContainer,
   StaggerItem,
 } from "../../components/common/MotionPrimitives";
-import { portalService, getUploadsUrl } from "../../services/portalService";
+import { getUploadsUrl } from "../../services/portalService";
 import NoticeTicker from "../../components/home/NoticeTicker";
 import EventSpotlightSection from "../../components/home/EventSpotlightSection";
 import EditorialNewsSection from "../../components/home/EditorialNewsSection";
 import TourismShowcaseSection from "../../components/home/TourismShowcaseSection";
 import PublicDocumentsSection from "../../components/home/PublicDocumentsSection";
 import OfficesPreviewSection from "../../components/home/OfficesPreviewSection";
+import { useLanguage } from "../../context/LanguageContext";
+import { usePortalData } from "../../context/PortalDataContext";
 
 const INITIATIVE_CARD_THEMES = [
   {
@@ -90,9 +96,6 @@ function getInitiativeHighlights(item) {
   if (highlights.length < 3 && item.implementation_status) {
     highlights.push(`Status: ${item.implementation_status}`);
   }
-  if (highlights.length < 3 && item.target_completion) {
-    highlights.push(`Target: ${item.target_completion}`);
-  }
   while (highlights.length < 3) {
     const fallbacks = [
       "Community Impact Priority",
@@ -106,11 +109,10 @@ function getInitiativeHighlights(item) {
 
 const EASE_AUTHORITATIVE = [0.22, 1, 0.36, 1];
 
-const WELCOME_TYPEWRITER_PHRASES = [
-  "Transparent Governance & Public Services.",
-  "Verified News, Notices & Development Initiatives.",
-  "Serving All 13 Woredas & Municipal Administrations.",
-  "Connecting Citizens Across Hadiya Zone.",
+const LOCAL_HERO_IMAGES = [
+  "/images/hosaena-hero-plaza.webp",
+  "/images/lake-boyo-highlands.webp",
+  "/images/hadiya-cultural-yahode.jpg",
 ];
 
 function useTypewriter(phrases, disabled = false) {
@@ -119,16 +121,22 @@ function useTypewriter(phrases, disabled = false) {
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
-    if (disabled || !phrases.length) return;
-    const current = phrases[phraseIndex];
+    setPhraseIndex(0);
+    setCharCount(0);
+    setIsDeleting(false);
+  }, [phrases]);
+
+  useEffect(() => {
+    if (disabled || !phrases?.length) return;
+    const current = phrases[phraseIndex % phrases.length] || "";
 
     let timeout;
     if (!isDeleting && charCount < current.length) {
-      timeout = setTimeout(() => setCharCount((c) => c + 1), 50);
+      timeout = setTimeout(() => setCharCount((c) => c + 1), 48);
     } else if (!isDeleting && charCount === current.length) {
       timeout = setTimeout(() => setIsDeleting(true), 1800);
     } else if (isDeleting && charCount > 0) {
-      timeout = setTimeout(() => setCharCount((c) => c - 1), 28);
+      timeout = setTimeout(() => setCharCount((c) => c - 1), 26);
     } else if (isDeleting && charCount === 0) {
       timeout = setTimeout(() => {
         setIsDeleting(false);
@@ -139,64 +147,35 @@ function useTypewriter(phrases, disabled = false) {
     return () => clearTimeout(timeout);
   }, [phrases, phraseIndex, charCount, isDeleting, disabled]);
 
-  if (disabled) return phrases[0] || "";
-  return phrases[phraseIndex].slice(0, charCount);
+  if (disabled) return phrases?.[0] || "";
+  return (phrases?.[phraseIndex % phrases.length] || "").slice(0, charCount);
 }
 
-// Curated unique high-resolution scenic, administrative, and highland heritage images
-const UNIQUE_HERO_IMAGES = [
-  "https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=2000&q=85",
-  "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=2000&q=85",
-  "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=2000&q=85",
-  "https://images.unsplash.com/photo-1518495973542-4542c06a5843?auto=format&fit=crop&w=2000&q=85",
-];
-
 const HomePage = () => {
-  const [data, setData] = useState({
-    settings: {},
-    initiatives: [],
-    news: [],
-    announcements: [],
-    events: [],
-    services: [],
-    offices: [],
-    documents: [],
-    gallery: [],
-    tourism: [],
-  });
-  const [loading, setLoading] = useState(true);
+  const { data, loading } = usePortalData();
   const shouldReduceMotion = useReducedMotion();
-
-  useEffect(() => {
-    let mounted = true;
-    portalService
-      .getHomeData()
-      .then((res) => {
-        if (mounted && res) {
-          setData((prev) => ({
-            ...prev,
-            ...res,
-            news: res.news || res.latestNews || prev.news,
-            announcements: res.announcements || prev.announcements,
-            events: res.events || prev.events,
-            tourism: res.tourism || prev.tourism,
-            documents: res.documents || prev.documents,
-            offices: res.offices || prev.offices,
-          }));
-        }
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  const { t, language } = useLanguage();
 
   const [currentBgIndex, setCurrentBgIndex] = useState(0);
   const [isHeroHovered, setIsHeroHovered] = useState(false);
 
   const heroImages = useMemo(() => {
+    const customList = Array.isArray(data.settings?.hero_images)
+      ? data.settings.hero_images
+          .map((item) => item?.file_path)
+          .filter(
+            (fp) =>
+              fp &&
+              !fp.toLowerCase().includes("logo") &&
+              !fp.toLowerCase().endsWith(".svg"),
+          )
+          .map((fp) => getUploadsUrl(fp))
+      : [];
+
+    if (customList.length > 0) {
+      return [...new Set(customList)];
+    }
+
     const list = [];
     if (
       data.settings?.hero_image &&
@@ -205,11 +184,17 @@ const HomePage = () => {
     ) {
       list.push(getUploadsUrl(data.settings.hero_image));
     }
-    UNIQUE_HERO_IMAGES.forEach((url) => {
+    LOCAL_HERO_IMAGES.forEach((url) => {
       if (!list.includes(url)) list.push(url);
     });
     return list;
-  }, [data.settings?.hero_image]);
+  }, [data.settings?.hero_images, data.settings?.hero_image]);
+
+  useEffect(() => {
+    if (currentBgIndex >= heroImages.length) {
+      setCurrentBgIndex(0);
+    }
+  }, [currentBgIndex, heroImages.length]);
 
   useEffect(() => {
     if (heroImages.length <= 1 || isHeroHovered || shouldReduceMotion) return;
@@ -219,27 +204,35 @@ const HomePage = () => {
     return () => clearInterval(interval);
   }, [heroImages.length, isHeroHovered, shouldReduceMotion]);
 
-  const typedWelcomeText = useTypewriter(
-    WELCOME_TYPEWRITER_PHRASES,
-    shouldReduceMotion
-  );
+  const activePhrases = useMemo(() => {
+    const list = t("heroPhrases");
+    return Array.isArray(list) ? list : [String(list)];
+  }, [t]);
+
+  const typedWelcomeText = useTypewriter(activePhrases, shouldReduceMotion);
 
   const contactAddress =
     data.settings?.contact_address || "Main Administration Plaza, Hosaena";
   const contactPhone = data.settings?.contact_phone || "+251 46 555 2000";
   const contactEmail = data.settings?.contact_email || "info@hadiyazone.gov.et";
   const portalDescription =
-    data.settings?.portal_description ||
-    "Official administrative website for verified public services, infrastructure development, executive news, and citizen engagement across all 13 woredas and municipal administrations.";
+    language === "EN" && data.settings?.portal_description
+      ? data.settings.portal_description
+      : t("heroDefaultDesc");
+
+  const chiefMessage =
+    language === "EN" && data.settings?.chief_admin_message
+      ? data.settings.chief_admin_message
+      : t("chiefDefaultMsg");
 
   return (
     <PageTransition>
       <div className="min-h-screen bg-[#FAFAFA] text-[#1C1917]">
-        {/* 1. HERO BANNER — Welcome Background Image Only, Clear Crisp Words */}
+        {/* 1. HERO BANNER */}
         <section
           onMouseEnter={() => setIsHeroHovered(true)}
           onMouseLeave={() => setIsHeroHovered(false)}
-          className="relative flex min-h-[360px] sm:min-h-[390px] lg:min-h-[420px] items-center overflow-hidden bg-[#181B20] py-12 sm:py-14 lg:py-16"
+          className="relative flex min-h-[380px] sm:min-h-[410px] lg:min-h-[450px] items-center overflow-hidden bg-[#181B20] py-12 sm:py-14 lg:py-16"
         >
           <div className="absolute inset-0 z-0">
             <AnimatePresence initial={false}>
@@ -255,6 +248,7 @@ const HomePage = () => {
                 }}
               />
             </AnimatePresence>
+            <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/45 to-black/20" />
           </div>
 
           <div className="relative z-10 mx-auto w-full max-w-[1240px] px-4 sm:px-6">
@@ -264,9 +258,9 @@ const HomePage = () => {
               transition={{ duration: 0.55, delay: 0.05, ease: EASE_AUTHORITATIVE }}
               className="mb-2 max-w-2xl text-3xl font-extrabold tracking-tight text-white sm:text-4xl lg:text-5xl [text-shadow:0_2px_6px_rgba(0,0,0,0.95),0_1px_2px_rgba(0,0,0,1)]"
             >
-              Welcome to{" "}
+              {t("heroWelcomePrefix", "Welcome to")}{" "}
               <span className="font-editorial text-[#FBBF24]">
-                Hadiya Zone
+                {t("heroBrandHighlight", "Hadiya Zone")}
               </span>
             </motion.h1>
 
@@ -290,17 +284,17 @@ const HomePage = () => {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.22, ease: EASE_AUTHORITATIVE }}
-              className="flex flex-wrap items-center gap-4"
+              className="flex flex-wrap items-center gap-3"
             >
               <Link
                 to="/about"
-                className="inline-flex items-center gap-2 rounded-full bg-[#971A28] border border-[#E5A124] px-5 py-2.5 sm:px-6 sm:py-2.5 text-xs sm:text-sm font-semibold text-white shadow-lg transition-all duration-300 hover:bg-[#7E1420]"
+                className="inline-flex items-center gap-2 rounded-full bg-[#971A28] border border-[#E5A124] px-5 py-2.5 sm:px-6 text-xs sm:text-sm font-semibold text-white shadow-lg transition-all duration-300 hover:bg-[#7E1420]"
               >
-                About Hadiya Zone <ArrowRight size={14} className="text-[#E5A124]" />
+                {t("heroAboutBtn", "About Hadiya Zone")} <ArrowRight size={14} className="text-[#E5A124]" />
               </Link>
 
               {heroImages.length > 1 && (
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 ml-1">
                   {heroImages.map((_, idx) => (
                     <button
                       key={idx}
@@ -320,8 +314,70 @@ const HomePage = () => {
           </div>
         </section>
 
-        {/* 2. OFFICIAL NOTICES LIVE ANIMATED TICKER BAR */}
+        {/* 2. OFFICIAL NOTICES LIVE TICKER */}
         <NoticeTicker announcements={data.announcements} />
+
+        {/* 2B. QUICK CITIZEN DIGITAL GATEWAY STRIP */}
+        <section
+          aria-label="Quick Citizen Service Entry Points"
+          className="bg-white border-b border-stone-200 py-4"
+        >
+          <div className="mx-auto max-w-[1240px] px-4 sm:px-6 grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[
+              {
+                to: "/services",
+                title: "Apply for E-Service",
+                sub: "Permits, licenses & checklists",
+                icon: FileCheck2,
+                tone: "bg-rose-50 text-[#971A28]",
+              },
+              {
+                to: "/vacancies",
+                title: "Open Civil Vacancies",
+                sub: "View roles & apply online",
+                icon: Briefcase,
+                tone: "bg-amber-50 text-amber-700",
+              },
+              {
+                to: "/procurement",
+                title: "Public Tenders & Bids",
+                sub: "Sealed e-GP portal & awards",
+                icon: Gavel,
+                tone: "bg-emerald-50 text-emerald-700",
+              },
+              {
+                to: "/track",
+                title: "Track & Verify Status",
+                sub: "Live ticket & QR vault lookup",
+                icon: Search,
+                tone: "bg-stone-100 text-stone-800",
+              },
+            ].map((entry) => {
+              const Icon = entry.icon;
+              return (
+                <Link
+                  key={entry.to}
+                  to={entry.to}
+                  className="group flex items-center gap-3 rounded-2xl border border-stone-200/80 bg-[#FAF8F5] px-4 py-3 hover:border-[#971A28]/40 hover:bg-white hover:shadow-xs transition"
+                >
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${entry.tone}`}
+                  >
+                    <Icon size={17} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs sm:text-sm font-bold text-stone-900 group-hover:text-[#971A28] truncate">
+                      {entry.title}
+                    </span>
+                    <span className="block text-[11px] text-stone-500 truncate">
+                      {entry.sub}
+                    </span>
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
 
         {/* 3. CHIEF ADMINISTRATOR MESSAGE */}
         <section className="relative overflow-hidden py-16 md:py-20 bg-white border-b border-stone-200">
@@ -329,24 +385,19 @@ const HomePage = () => {
             <ScrollReveal className="grid grid-cols-1 items-center gap-10 md:grid-cols-12 lg:gap-14">
               <div className="md:col-span-8 lg:col-span-8">
                 <h2 className="mb-5 text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl lg:text-4xl">
-                  Chief Administrator&apos;s{" "}
+                  {t("chiefMsgTitle1", "Chief Administrator's")}{" "}
                   <span className="font-editorial text-[#971A28]">
-                    Message
+                    {t("chiefMsgTitle2", "Message")}
                   </span>
                 </h2>
 
                 <div className="relative mb-6">
                   <Quote size={36} className="mb-2 text-[#E5A124]" />
                   <p className="text-base leading-relaxed text-stone-700 font-normal sm:text-lg">
-                    {data.settings?.chief_admin_message ||
-                      "Welcome to the official Hadiya Zone Administration Website. Our administration is committed to modernizing urban and rural infrastructure, expanding agricultural productivity, and ensuring every citizen can access clear, verified government information online."}
+                    {chiefMessage}
                   </p>
                   <p className="mt-3 text-sm leading-relaxed text-stone-600 font-normal sm:text-base">
-                    Together with our community elders, civil servants, youth,
-                    and development partners, we are dedicated to fostering
-                    inclusive socio-economic growth, preserving our rich cultural
-                    heritage, and delivering responsive public governance across
-                    every woreda and municipality in Hadiya Zone.
+                    {t("chiefSecondaryParagraph")}
                   </p>
                 </div>
 
@@ -356,7 +407,7 @@ const HomePage = () => {
                       "Office of the Chief Administrator"}
                   </div>
                   <div className="text-xs font-normal text-stone-600">
-                    Chief Administrator, Hadiya Zone Administration • Hosaena
+                    {t("chiefRoleSubtitle")}
                   </div>
                 </div>
               </div>
@@ -368,7 +419,7 @@ const HomePage = () => {
                       src={
                         data.settings?.chief_admin_photo
                           ? getUploadsUrl(data.settings.chief_admin_photo)
-                          : "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=800&q=80"
+                          : "/images/chief-admin-portrait.webp"
                       }
                       alt="Chief Administrator"
                       className="h-[390px] w-full rounded-[20px] object-cover sm:h-[440px]"
@@ -380,40 +431,67 @@ const HomePage = () => {
           </div>
         </section>
 
-        {/* 4. EDITORIAL NEWS CAROUSEL + STAGGERED SIDE FEED */}
+        {/* 4. EDITORIAL NEWS CAROUSEL + FEED */}
         <EditorialNewsSection news={data.news} />
 
-        {/* 5. PROMOTIONAL EVENT SPOTLIGHT CARD WITH LIVE COUNTDOWN */}
+        {/* 5. PROMOTIONAL EVENT SPOTLIGHT */}
         <EventSpotlightSection events={data.events} />
 
-        {/* 6. FEATURED INITIATIVES — Clean Near-White Background */}
-        <section className="relative overflow-hidden py-16 md:py-20 bg-[#FAFAFA] border-y border-stone-200">
-          <div className="relative mx-auto max-w-[1240px] px-4 sm:px-6">
+        {/* 6. FEATURED INITIATIVES */}
+        <section className="relative overflow-hidden py-16 md:py-20 bg-gradient-to-br from-[#0B0B0D] via-[#5E0B15] to-[#B91C1C] border-y border-[#0B0B0D]">
+          {/* Hadiya cultural dress (red, black & white striped weave) backdrop */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-[0.17]"
+            style={{
+              backgroundImage:
+                "repeating-linear-gradient(0deg, #0B0B0D 0px, #0B0B0D 6px, #C8102E 6px, #C8102E 12px, #FFFFFF 12px, #FFFFFF 14px, #0B0B0D 14px, #0B0B0D 18px)",
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-2.5"
+            style={{
+              background:
+                "linear-gradient(90deg, #0B0B0D 0%, #0B0B0D 18%, #FFFFFF 18%, #FFFFFF 25%, #C8102E 25%, #C8102E 52%, #0B0B0D 52%, #0B0B0D 66%, #FFFFFF 66%, #FFFFFF 73%, #B91C1C 73%, #B91C1C 100%)",
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-2.5"
+            style={{
+              background:
+                "linear-gradient(90deg, #C8102E 0%, #C8102E 24%, #0B0B0D 24%, #0B0B0D 38%, #FFFFFF 38%, #FFFFFF 45%, #B91C1C 45%, #B91C1C 72%, #0B0B0D 72%, #0B0B0D 86%, #FFFFFF 86%, #FFFFFF 100%)",
+            }}
+          />
+
+          <div className="relative z-10 mx-auto max-w-[1240px] px-4 sm:px-6">
             <div className="mb-9 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div>
-                <h2 className="text-2xl font-semibold text-stone-900 sm:text-3xl lg:text-4xl">
-                  Flagship{" "}
-                  <span className="font-editorial text-[#971A28]">
-                    Development Initiatives
+                <h2 className="text-2xl font-semibold text-white sm:text-3xl lg:text-4xl">
+                  {t("initiativesTitle1", "Flagship")}{" "}
+                  <span className="font-editorial text-[#FBBF24]">
+                    {t("initiativesTitle2", "Development Initiatives")}
                   </span>
                 </h2>
               </div>
               <Link
                 to="/initiatives"
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-[#971A28] hover:text-[#7E1420] transition w-fit"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-[#FDE68A] hover:text-white transition w-fit"
               >
-                View All Initiatives <ArrowRight size={15} />
+                {t("viewAllInitiatives", "View All Initiatives")} <ArrowRight size={15} />
               </Link>
             </div>
 
             {loading ? (
               <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
                 {[1, 2, 3].map((n) => (
-                  <div
-                    key={n}
-                    className="h-[460px] animate-pulse rounded-3xl bg-white"
-                  />
+                  <div key={n} className="h-[460px] animate-pulse rounded-3xl bg-white" />
                 ))}
+              </div>
+            ) : data.initiatives.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-stone-300 bg-white px-6 py-10 text-center text-sm text-stone-500">
+                {t("emptyInitiativesText")}
               </div>
             ) : (
               <StaggerContainer className="grid grid-cols-1 gap-6 md:grid-cols-3 items-stretch">
@@ -431,13 +509,15 @@ const HomePage = () => {
                       className="group h-full flex flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-2xl transition-all duration-300 hover:-translate-y-1.5"
                     >
                       <div className="relative h-48 w-full overflow-hidden bg-stone-100 shrink-0">
-                        {item.image_url && (
-                          <img
-                            src={getUploadsUrl(item.image_url)}
-                            alt={item.title}
-                            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                          />
-                        )}
+                        <img
+                          src={
+                            item.image_url
+                              ? getUploadsUrl(item.image_url)
+                              : "/images/hosaena-hero-plaza.webp"
+                          }
+                          alt={item.title}
+                          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                        />
                         <span
                           className={`absolute top-3.5 left-3.5 rounded-full bg-white px-3 py-1 text-[11px] font-semibold uppercase tracking-wider shadow-sm border border-stone-200 ${theme.badgeText}`}
                         >
@@ -458,7 +538,7 @@ const HomePage = () => {
                             </span>
                           </div>
 
-                          <p className="mt-2 line-clamp-4 min-h-[84px] text-sm leading-relaxed text-stone-600 font-normal">
+                          <p className="mt-2 line-clamp-3 min-h-[64px] text-sm leading-relaxed text-stone-600 font-normal">
                             {item.summary || item.description}
                           </p>
 
@@ -482,7 +562,7 @@ const HomePage = () => {
                           to="/initiatives"
                           className={`mt-5 pt-3 border-t border-stone-100 inline-flex items-center gap-1.5 text-xs font-medium transition ${theme.linkColor}`}
                         >
-                          <span>Explore {item.category || "Initiative"}</span>
+                          <span>{t("readDetails", "View Details")}</span>
                           <ArrowRight size={14} />
                         </Link>
                       </div>
@@ -497,15 +577,15 @@ const HomePage = () => {
         {/* 7. GOVERNMENT OFFICES DIRECTORY */}
         <OfficesPreviewSection offices={data.offices} />
 
-        {/* 8. PUBLIC SERVICES PREVIEW — Clear Near-White Surface */}
+        {/* 8. PUBLIC SERVICES PREVIEW */}
         <section className="relative overflow-hidden bg-[#FAFAFA] border-y border-stone-200 py-16 md:py-20">
           <div className="relative mx-auto max-w-[1240px] px-4 sm:px-6">
             <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
               <div>
                 <h2 className="text-2xl font-semibold text-stone-900 sm:text-3xl lg:text-4xl">
-                  Public Services{" "}
+                  {t("servicesTitle1", "Public Services")}{" "}
                   <span className="font-editorial text-[#971A28]">
-                    Guide
+                    {t("servicesTitle2", "Guide")}
                   </span>
                 </h2>
               </div>
@@ -513,53 +593,50 @@ const HomePage = () => {
                 to="/services"
                 className="inline-flex items-center gap-1.5 text-sm font-medium text-[#971A28] hover:text-[#7E1420] transition"
               >
-                All Services <ArrowRight size={15} />
+                {t("allServices", "All Services")} <ArrowRight size={15} />
               </Link>
             </div>
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-              {data.services.slice(0, 6).map((srv, sIdx) => {
-                const serviceThemes = [
-                  {
-                    icon: "bg-[#FFF1F2] text-[#971A28]",
-                    bar: "bg-[#971A28]",
-                  },
-                  {
-                    icon: "bg-[#FEF3C7] text-[#B45309]",
-                    bar: "bg-[#E5A124]",
-                  },
-                  {
-                    icon: "bg-emerald-100 text-emerald-800",
-                    bar: "bg-emerald-600",
-                  },
-                ];
-                const t = serviceThemes[sIdx % serviceThemes.length];
-                return (
-                  <div
-                    key={srv.id}
-                    className="group relative flex min-h-[248px] flex-col justify-between overflow-hidden rounded-3xl border border-stone-200 bg-white p-7 shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl hover:border-stone-300"
-                  >
-                    <div className={`absolute inset-x-0 top-0 h-1.5 ${t.bar}`} />
-                    <div>
-                      <div className={`mb-4 inline-flex h-11 w-11 items-center justify-center rounded-2xl ${t.icon}`}>
-                        <FileCheck2 size={20} />
-                      </div>
-                      <h3 className="mb-2 text-lg font-medium text-stone-900">
-                        {srv.title || srv.name}
-                      </h3>
-                      <p className="line-clamp-3 text-sm leading-relaxed text-stone-600 font-normal">
-                        {srv.description}
-                      </p>
-                    </div>
-                    <Link
-                      to="/services"
-                      className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#971A28] hover:text-[#7E1420] transition"
+            {data.services.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-stone-300 bg-white px-6 py-10 text-center text-sm text-stone-500">
+                {t("emptyServicesText")}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+                {data.services.slice(0, 6).map((srv, sIdx) => {
+                  const serviceThemes = [
+                    { icon: "bg-[#FFF1F2] text-[#971A28]", bar: "bg-[#971A28]" },
+                    { icon: "bg-[#FEF3C7] text-[#B45309]", bar: "bg-[#E5A124]" },
+                    { icon: "bg-emerald-100 text-emerald-800", bar: "bg-emerald-600" },
+                  ];
+                  const srvTheme = serviceThemes[sIdx % serviceThemes.length];
+                  return (
+                    <div
+                      key={srv.id}
+                      className="group relative flex min-h-[248px] flex-col justify-between overflow-hidden rounded-3xl border border-stone-200 bg-white p-7 shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl hover:border-stone-300"
                     >
-                      View Checklist <ArrowRight size={13} />
-                    </Link>
-                  </div>
-                );
-              })}
-            </div>
+                      <div className={`absolute inset-x-0 top-0 h-1.5 ${srvTheme.bar}`} />
+                      <div>
+                        <div className={`mb-4 inline-flex h-11 w-11 items-center justify-center rounded-2xl ${srvTheme.icon}`}>
+                          <FileCheck2 size={20} />
+                        </div>
+                        <h3 className="mb-2 text-lg font-medium text-stone-900">
+                          {srv.title || srv.name}
+                        </h3>
+                        <p className="line-clamp-3 text-sm leading-relaxed text-stone-600 font-normal">
+                          {srv.description}
+                        </p>
+                      </div>
+                      <Link
+                        to="/services"
+                        className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#971A28] hover:text-[#7E1420] transition"
+                      >
+                        {t("viewChecklist", "View Checklist")} <ArrowRight size={13} />
+                      </Link>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </section>
 
@@ -572,46 +649,46 @@ const HomePage = () => {
             <div className="mb-8 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
               <div>
                 <h2 className="text-2xl font-semibold text-stone-900 sm:text-3xl lg:text-4xl">
-                  Visual Archive &amp;{" "}
+                  {t("galleryTitle1", "Visual Archive &")}{" "}
                   <span className="font-editorial text-[#971A28]">
-                    Gallery
+                    {t("galleryTitle2", "Gallery")}
                   </span>
                 </h2>
-                <p className="mt-1.5 text-sm text-stone-600 font-normal sm:text-base">
-                  Photographic chronicles of Hadiya Zone governance, cultural gatherings, and landscapes.
-                </p>
               </div>
               <Link
                 to="/gallery"
                 className="inline-flex items-center gap-1 text-sm font-medium text-[#971A28] hover:underline"
               >
-                Full Gallery Archives <ArrowRight size={15} />
+                {t("fullGalleryArchives", "Full Gallery Archives")} <ArrowRight size={15} />
               </Link>
             </div>
 
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 md:grid-cols-3">
-              {data.gallery.slice(0, 6).map((item) => (
-                <div
-                  key={item.id}
-                  className="group relative h-64 overflow-hidden rounded-3xl border border-stone-200 bg-stone-200 sm:h-72 shadow-md transition-all duration-500 hover:-translate-y-1 hover:shadow-xl"
-                >
-                  <img
-                    src={getUploadsUrl(item.image_url)}
-                    alt={item.title}
-                    loading="lazy"
-                    className="h-full w-full object-cover transition duration-700 group-hover:scale-106"
-                  />
-                  <div className="absolute inset-x-0 bottom-0 p-5">
-                    <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-[#FBBF24] [text-shadow:0_2px_4px_rgba(0,0,0,0.95),0_1px_2px_rgba(0,0,0,1)]">
-                      {item.category || "Visual"}
+            {data.gallery.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-stone-300 bg-white px-6 py-10 text-center text-sm text-stone-500">
+                {t("emptyGalleryText")}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 md:grid-cols-3">
+                {data.gallery.slice(0, 6).map((item) => (
+                  <Link
+                    key={item.id}
+                    to="/gallery"
+                    aria-label={item.title || "View gallery image"}
+                    className="group relative block aspect-[16/10] overflow-hidden bg-stone-200 shadow-xs transition-all duration-300 hover:shadow-lg"
+                  >
+                    <img
+                      src={getUploadsUrl(item.image_url)}
+                      alt={item.title}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                    />
+                    <span className="absolute left-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white text-stone-700 shadow-md opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+                      <ZoomIn size={16} />
                     </span>
-                    <h3 className="mt-1 text-sm font-bold text-white group-hover:text-[#FBBF24] transition-colors [text-shadow:0_2px_6px_rgba(0,0,0,0.95),0_1px_2px_rgba(0,0,0,1)]">
-                      {item.title}
-                    </h3>
-                  </div>
-                </div>
-              ))}
-            </div>
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
         </section>
 
@@ -619,7 +696,7 @@ const HomePage = () => {
         <PublicDocumentsSection documents={data.documents} />
 
         {/* 12. HADIYA LOCATION SECTION */}
-        <section className="py-16 md:py-20 bg-[#FAFAFA] border-t border-stone-200">
+        <section className="relative isolate z-0 py-16 md:py-20 bg-[#FAFAFA] border-t border-stone-200">
           <div className="mx-auto max-w-[1240px] px-4 sm:px-6">
             <div className="pt-2">
               <div className="mb-5 flex items-center gap-3">
@@ -627,9 +704,9 @@ const HomePage = () => {
                   <MapPin size={21} />
                 </div>
                 <h2 className="text-2xl font-semibold text-stone-900 sm:text-3xl">
-                  Hadiya{" "}
+                  {t("locationTitle1", "Hadiya")}{" "}
                   <span className="font-editorial text-[#971A28]">
-                    Location
+                    {t("locationTitle2", "Location")}
                   </span>
                 </h2>
               </div>
@@ -639,62 +716,42 @@ const HomePage = () => {
                   <div className="flex flex-col justify-between lg:col-span-5">
                     <div>
                       <span className="text-xs font-semibold uppercase tracking-widest text-[#B45309]">
-                        ADMINISTRATIVE SEAT &amp; COORDINATES
+                        {t("locationBadge")}
                       </span>
                       <h3 className="mt-2 text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl">
-                        Hosaena Administrative Headquarters
+                        {t("locationHeading")}
                       </h3>
                       <p className="mt-3 text-sm leading-relaxed text-stone-600 font-normal sm:text-base">
-                        Located in Hosaena City within Central Ethiopia Regional
-                        State (232 km south-west of Addis Ababa via
-                        Alemgena–Butajira highway).
+                        {t("locationDesc")}
                       </p>
 
                       <div className="mt-6 space-y-3 rounded-2xl bg-white border border-stone-200 p-5 text-sm">
                         <div className="flex items-start gap-2.5">
-                          <MapPin
-                            size={18}
-                            className="mt-0.5 shrink-0 text-[#B45309]"
-                          />
+                          <MapPin size={18} className="mt-0.5 shrink-0 text-[#B45309]" />
                           <div>
-                            <span className="font-semibold text-stone-900">
-                              Address:{" "}
-                            </span>
+                            <span className="font-semibold text-stone-900">Address: </span>
                             <span className="text-stone-700">{contactAddress}</span>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-2.5">
-                          <Phone
-                            size={18}
-                            className="shrink-0 text-[#B45309]"
-                          />
+                          <Phone size={18} className="shrink-0 text-[#B45309]" />
                           <div>
-                            <span className="font-semibold text-stone-900">
-                              Phone:{" "}
-                            </span>
+                            <span className="font-semibold text-stone-900">Phone: </span>
                             <span className="text-stone-700">{contactPhone}</span>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-2.5">
-                          <Mail
-                            size={18}
-                            className="shrink-0 text-[#B45309]"
-                          />
+                          <Mail size={18} className="shrink-0 text-[#B45309]" />
                           <div>
-                            <span className="font-semibold text-stone-900">
-                              Email:{" "}
-                            </span>
+                            <span className="font-semibold text-stone-900">Email: </span>
                             <span className="text-stone-700">{contactEmail}</span>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-2.5 pt-1 text-xs text-stone-500">
-                          <MapPin
-                            size={15}
-                            className="shrink-0 text-stone-400"
-                          />
+                          <MapPin size={15} className="shrink-0 text-stone-400" />
                           <span>Coordinates: 7.5500° N, 37.8500° E</span>
                         </div>
                       </div>
@@ -705,13 +762,7 @@ const HomePage = () => {
                         to="/contact"
                         className="inline-flex items-center justify-center rounded-full bg-[#181B20] px-6 py-3 text-sm font-medium text-[#E5A124] transition hover:bg-[#7E1420] hover:text-white"
                       >
-                        Contact Form
-                      </Link>
-                      <Link
-                        to="/offices"
-                        className="inline-flex items-center justify-center rounded-full bg-white border border-stone-300 px-6 py-3 text-sm font-medium text-stone-800 transition hover:bg-stone-100"
-                      >
-                        Office Locations
+                        {t("contactFormBtn", "Contact Form")}
                       </Link>
                     </div>
                   </div>

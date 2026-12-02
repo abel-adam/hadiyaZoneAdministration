@@ -10,7 +10,9 @@ import {
   Sparkles,
   ChevronRight,
   CheckCircle2,
+  Maximize2,
 } from "lucide-react";
+import ImageLightbox from "../common/ImageLightbox";
 import { getUploadsUrl } from "../../services/portalService";
 import { useLanguage } from "../../context/LanguageContext";
 
@@ -60,6 +62,7 @@ export const EventSpotlightSection = ({ events = [] }) => {
   const { t } = useLanguage();
   const shouldReduceMotion = useReducedMotion();
   const [isHovered, setIsHovered] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState(null);
 
   const { sortedEvents, nearestUpcomingId } = useMemo(() => {
     if (!events || !Array.isArray(events) || events.length === 0) {
@@ -135,9 +138,6 @@ export const EventSpotlightSection = ({ events = [] }) => {
                 {t("eventsTitle2", "Cultural Forums")}
               </span>
             </h2>
-            <p className="mt-1.5 text-sm text-stone-600 font-normal sm:text-base max-w-xl">
-              Civic conferences, agricultural investment symposiums, and heritage exhibitions across Hadiya Zone.
-            </p>
           </div>
           <Link
             to="/events"
@@ -151,7 +151,19 @@ export const EventSpotlightSection = ({ events = [] }) => {
         <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 items-stretch">
           {/* Left Column: Full-Bleed Clear Event Image + Words Directly Over Background Photo */}
           <div className="lg:col-span-7 flex flex-col">
-            <div className="relative flex flex-1 flex-col justify-between overflow-hidden rounded-[28px] border border-[#971A28] bg-[#1B070A] p-7 sm:p-9 text-white shadow-2xl min-h-[460px]">
+            <div
+              onClick={() => {
+                if (!spotlightImage) return;
+                setLightboxImage({
+                  src: getUploadsUrl(spotlightImage),
+                  title: activeEvent?.title,
+                  category: "Official Event",
+                });
+              }}
+              className={`relative flex flex-1 flex-col justify-between overflow-hidden rounded-[28px] border border-[#971A28] bg-[#1B070A] p-7 sm:p-9 text-white shadow-2xl min-h-[460px] ${
+                spotlightImage ? "cursor-zoom-in" : ""
+              }`}
+            >
               {spotlightImage && (
                 <div className="absolute inset-0 z-0">
                   <AnimatePresence mode="wait">
@@ -181,15 +193,34 @@ export const EventSpotlightSection = ({ events = [] }) => {
                   <span className="text-xs font-medium text-white">{spotlightDate.year}</span>
                 </div>
 
-                {activeEvent?.isPast ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-stone-500 bg-[#22242A] px-3 py-1 text-xs font-medium text-stone-200">
-                    <CheckCircle2 size={13} className="text-stone-300" /> Past Highlight
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400 bg-emerald-950 px-3 py-1 text-xs font-semibold text-emerald-300 shadow-sm">
-                    <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" /> Upcoming Event
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {spotlightImage && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLightboxImage({
+                          src: getUploadsUrl(spotlightImage),
+                          title: activeEvent?.title,
+                          category: "Official Event",
+                        });
+                      }}
+                      aria-label="Expand event image full page"
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-white/40 bg-black/55 text-white transition hover:bg-black/80 cursor-pointer"
+                    >
+                      <Maximize2 size={14} />
+                    </button>
+                  )}
+                  {activeEvent?.isPast ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-stone-500 bg-[#22242A] px-3 py-1 text-xs font-medium text-stone-200">
+                      <CheckCircle2 size={13} className="text-stone-300" /> Past Highlight
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400 bg-emerald-950 px-3 py-1 text-xs font-semibold text-emerald-300 shadow-sm">
+                      <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" /> Upcoming Event
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Middle Row: Words Directly Over Image */}
@@ -386,6 +417,11 @@ export const EventSpotlightSection = ({ events = [] }) => {
           </div>
         </div>
       </div>
+
+      <ImageLightbox
+        image={lightboxImage}
+        onClose={() => setLightboxImage(null)}
+      />
     </section>
   );
 };
