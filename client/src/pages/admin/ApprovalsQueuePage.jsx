@@ -17,10 +17,11 @@ import {
 } from "lucide-react";
 import { portalApi, getMediaUrl } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import { hasAnyPerm } from "../../utils/adminPermissions";
 
 export default function ApprovalsQueuePage() {
   const { user } = useAuth();
-  const canDecide = user?.role === "APPROVER" || user?.role === "SUPER_ADMIN";
+  const canDecide = hasAnyPerm(user, "review_content", "publish_content");
 
   const [contents, setContents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -30,8 +31,26 @@ export default function ApprovalsQueuePage() {
   // 10-Point Inspection Modal state
   const [selectedItem, setSelectedItem] = useState(null);
   const [reviewComment, setReviewComment] = useState("");
+  const [reviewHistory, setReviewHistory] = useState([]);
+  const [loadingReviews, setLoadingReviews] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState(null);
+
+  const openInspectModal = async (item) => {
+    setSelectedItem(item);
+    setReviewComment("");
+    setFeedbackBanner(null);
+    setReviewHistory([]);
+    setLoadingReviews(true);
+    try {
+      const res = await portalApi.getContentReviews(item.id);
+      setReviewHistory(res.data?.data || []);
+    } catch {
+      setReviewHistory([]);
+    } finally {
+      setLoadingReviews(false);
+    }
+  };
 
   const loadQueue = useCallback(async () => {
     setLoading(true);
@@ -50,6 +69,9 @@ export default function ApprovalsQueuePage() {
   }, [loadQueue]);
 
   const filteredItems = contents.filter((item) => {
+    if (item.status === "DRAFT") {
+      return false;
+    }
     const matchesStatus =
       filterStatus === "ALL" ? true : item.status === filterStatus;
     const matchesSearch =
@@ -90,6 +112,7 @@ export default function ApprovalsQueuePage() {
       setSelectedItem(null);
       setReviewComment("");
       await loadQueue();
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
     } catch (err) {
       setFeedbackBanner({
         type: "error",
@@ -105,18 +128,10 @@ export default function ApprovalsQueuePage() {
   return (
     <div className="space-y-5 pb-10">
       {/* Header Banner */}
-      <div className="relative overflow-hidden bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-[0_8px_28px_-12px_rgba(28,25,23,0.08)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="relative z-10">
-          <span className="text-xs font-medium uppercase tracking-wider text-rose-700">
-            Workflow & Quality Assurance
-          </span>
-          <h1 className="text-2xl sm:text-[28px] font-normal text-stone-900 mt-1">
-            Content Approval Queue
-          </h1>
-          <p className="text-sm text-stone-600 mt-1 font-normal">
-            Review editor submissions using the verification checklist before publishing.
-          </p>
-        </div>
+      <div className="bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <h1 className="text-2xl font-semibold text-stone-900 tracking-tight">
+          Peer Review Queue
+        </h1>
 
         {/* Status Filter Pills */}
         <div className="relative z-10 flex flex-wrap items-center gap-2">
@@ -194,7 +209,7 @@ export default function ApprovalsQueuePage() {
               No submissions matching "{filterStatus.replace("_", " ")}"
             </p>
             <p className="text-xs text-gray-500 mt-1">
-              When Editors submit content for review, it will appear here
+              When Communication Officers submit content for peer verification, it will appear here
               immediately.
             </p>
           </div>
@@ -226,7 +241,7 @@ export default function ApprovalsQueuePage() {
                       </span>
                     </td>
                     <td className="py-4 px-4 text-gray-700 font-medium">
-                      {item.author_name || "Staff Editor"}
+                      {item.author_name || "Communication Officer"}
                     </td>
                     <td className="py-4 px-4 text-gray-500">
                       {item.office_name || "Zone Administration"}
@@ -249,11 +264,7 @@ export default function ApprovalsQueuePage() {
                     <td className="py-4 px-5 text-right">
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedItem(item);
-                          setReviewComment("");
-                          setFeedbackBanner(null);
-                        }}
+                        onClick={() => openInspectModal(item)}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F1117] hover:bg-black text-white text-xs font-bold transition cursor-pointer"
                       >
                         <Eye className="w-3.5 h-3.5 text-red-500" />
@@ -268,24 +279,24 @@ export default function ApprovalsQueuePage() {
         )}
       </div>
 
-      {/* 10-Point Read-Only Approver Inspection Modal */}
+      {/* 10-Point Read-Only Peer Review Inspection Modal */}
       {selectedItem && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-gray-200 overflow-hidden my-8">
             {/* Modal Header */}
-            <div className="bg-[#0F1117] text-white px-6 py-4 flex items-center justify-between">
+            <div className="border-b border-stone-200 bg-white px-6 py-4 flex items-center justify-between">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-red-400">
-                  10-POINT APPROVER VERIFICATION DESK
+                <span className="text-[11px] font-semibold text-[#971A28]">
+                  Peer Review Checklist
                 </span>
-                <h3 className="text-base font-extrabold mt-0.5">
+                <h3 className="text-base font-bold text-stone-900 mt-0.5">
                   {selectedItem.title}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedItem(null)}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10"
+                className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -320,10 +331,10 @@ export default function ApprovalsQueuePage() {
                 </div>
                 <div>
                   <span className="text-gray-400 font-semibold block">
-                    4. Submitted By (Editor)
+                    4. Submitted By
                   </span>
                   <span className="font-bold text-gray-800">
-                    {selectedItem.author_name || "Editor"}
+                    {selectedItem.author_name || "Communication Officer"}
                   </span>
                 </div>
                 <div>
@@ -431,18 +442,80 @@ export default function ApprovalsQueuePage() {
                 </div>
               </div>
 
-              {/* Approver Decision Box */}
-              {canDecide && (
+              {/* Prior Review History Timeline */}
+              <div className="pt-2 border-t border-gray-200 space-y-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                  Editorial Review History ({reviewHistory.length})
+                </p>
+                {loadingReviews ? (
+                  <p className="text-xs text-gray-400">Loading review history...</p>
+                ) : reviewHistory.length === 0 ? (
+                  <p className="text-xs text-gray-400">
+                    No prior review decisions recorded for this submission.
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-44 overflow-y-auto">
+                    {reviewHistory.map((rev) => (
+                      <div
+                        key={rev.id}
+                        className="p-3 rounded-xl border border-gray-200 bg-gray-50 text-xs space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#141414]">
+                            {rev.reviewer_name || "Peer Reviewer"} •{" "}
+                            <span className="text-rose-700">{rev.decision}</span>
+                          </span>
+                          <span className="text-[11px] text-gray-400">
+                            {new Date(rev.reviewed_at || rev.created_at).toLocaleString()}
+                          </span>
+                        </div>
+                        {(rev.comment || rev.comments) && (
+                          <p className="text-gray-700">{rev.comment || rev.comments}</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Review Decision Box */}
+              {canDecide && selectedItem.status === "PENDING_REVIEW" ? (
+                Number(selectedItem.created_by) === Number(user?.id) &&
+                selectedItem.can_review_decision === false ? (
+                  <div className="pt-2 border-t border-gray-200 space-y-3">
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900">
+                      <strong>Peer Review Rule:</strong> A colleague in your Communication office must approve or reject items you submitted. You can still withdraw this item to My Submissions if you need to edit it.
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                      placeholder="Reason for withdrawing to your drafts/revisions..."
+                      className="w-full p-3 text-xs bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleDecision("RETURNED")}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-[#141414] text-xs font-bold transition disabled:opacity-50 cursor-pointer"
+                      >
+                        <RotateCcw className="w-4 h-4" />
+                        Withdraw to My Submissions
+                      </button>
+                    </div>
+                  </div>
+                ) : (
                 <div className="pt-2 border-t border-gray-200 space-y-3">
                   <label className="block text-xs font-bold text-[#141414] uppercase tracking-wider">
-                    Approver Review Note / Return Instructions (Mandatory for
+                    Peer Review Note / Return Instructions (Mandatory for
                     Return or Reject)
                   </label>
                   <textarea
                     rows={3}
                     value={reviewComment}
                     onChange={(e) => setReviewComment(e.target.value)}
-                    placeholder="Provide clear verification notes or revision instructions for the Editor..."
+                    placeholder="Provide clear verification notes or revision instructions for the author..."
                     className="w-full p-3 text-xs bg-gray-50 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
                   />
 
@@ -451,7 +524,7 @@ export default function ApprovalsQueuePage() {
                       type="button"
                       disabled={submitting}
                       onClick={() => handleDecision("REJECTED")}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition disabled:opacity-50 cursor-pointer"
                     >
                       <XCircle className="w-4 h-4" />
                       Reject Submission
@@ -461,7 +534,7 @@ export default function ApprovalsQueuePage() {
                       type="button"
                       disabled={submitting}
                       onClick={() => handleDecision("RETURNED")}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-[#141414] text-xs font-bold transition disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-[#141414] text-xs font-bold transition disabled:opacity-50 cursor-pointer"
                     >
                       <RotateCcw className="w-4 h-4" />
                       Return for Correction
@@ -471,7 +544,7 @@ export default function ApprovalsQueuePage() {
                       type="button"
                       disabled={submitting}
                       onClick={() => handleDecision("APPROVED")}
-                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition disabled:opacity-50 cursor-pointer"
                     >
                       {submitting ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -481,6 +554,11 @@ export default function ApprovalsQueuePage() {
                       Approve & Publish Now
                     </button>
                   </div>
+                </div>
+                )
+              ) : (
+                <div className="pt-2 border-t border-gray-200 text-xs text-stone-500">
+                  Only submissions in <strong>PENDING REVIEW</strong> status can be approved, returned, or rejected.
                 </div>
               )}
             </div>

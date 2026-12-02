@@ -6,6 +6,11 @@ import {
   AlertCircle,
   Loader2,
   Landmark,
+  Image as ImageIcon,
+  UserCheck,
+  Globe,
+  Trash2,
+  Plus,
 } from "lucide-react";
 import { portalApi, getMediaUrl } from "../../services/api";
 
@@ -15,14 +20,26 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
     portalDescription: "",
     logoMediaId: null,
     logoUrl: "",
+    heroMediaId: null,
+    heroImageUrl: "",
+    chiefAdminName: "",
+    chiefAdminMessage: "",
+    chiefAdminPhotoMediaId: null,
+    chiefAdminPhotoUrl: "",
     contactEmail: "",
     contactPhone: "",
     secondaryPhone: "",
     contactAddress: "",
+    facebookUrl: "",
+    xUrl: "",
+    youtubeUrl: "",
+    telegramUrl: "",
   });
+  const [heroImages, setHeroImages] = useState([]);
+  const [deletingHeroId, setDeletingHeroId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingField, setUploadingField] = useState("");
   const [statusMsg, setStatusMsg] = useState(null);
 
   useEffect(() => {
@@ -37,11 +54,22 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
             portalDescription: s.portal_description || "",
             logoMediaId: s.logo_media_id || null,
             logoUrl: s.logo_url || "",
+            heroMediaId: s.hero_media_id || null,
+            heroImageUrl: s.hero_image || "",
+            chiefAdminName: s.chief_admin_name || "",
+            chiefAdminMessage: s.chief_admin_message || "",
+            chiefAdminPhotoMediaId: s.chief_admin_photo_media_id || null,
+            chiefAdminPhotoUrl: s.chief_admin_photo || "",
             contactEmail: s.contact_email || "",
             contactPhone: s.contact_phone || "",
             secondaryPhone: s.secondary_phone || "",
             contactAddress: s.contact_address || "",
+            facebookUrl: s.facebook_url || "",
+            xUrl: s.x_url || "",
+            youtubeUrl: s.youtube_url || "",
+            telegramUrl: s.telegram_url || "",
           });
+          setHeroImages(Array.isArray(s.hero_images) ? s.hero_images : []);
         }
       } catch (err) {
         console.error("Error fetching system settings:", err);
@@ -52,54 +80,65 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
     fetchSettings();
   }, []);
 
-  const handleLogoUpload = async (e) => {
+  const buildSettingsPayload = (overrides = {}) => ({
+    portalName: formData.portalName,
+    portalDescription: formData.portalDescription,
+    logoMediaId: formData.logoMediaId,
+    heroMediaId: formData.heroMediaId,
+    chiefAdminName: formData.chiefAdminName,
+    chiefAdminMessage: formData.chiefAdminMessage,
+    chiefAdminPhotoMediaId: formData.chiefAdminPhotoMediaId,
+    contactEmail: formData.contactEmail,
+    contactPhone: formData.contactPhone,
+    secondaryPhone: formData.secondaryPhone,
+    contactAddress: formData.contactAddress,
+    facebookUrl: formData.facebookUrl,
+    xUrl: formData.xUrl,
+    youtubeUrl: formData.youtubeUrl,
+    telegramUrl: formData.telegramUrl,
+    ...overrides,
+  });
+
+  const handleMediaSlotUpload = async (e, slotConfig) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    setUploadingLogo(true);
+    setUploadingField(slotConfig.key);
     setStatusMsg(null);
 
     try {
       const uploadForm = new FormData();
       uploadForm.append("file", file);
-      uploadForm.append("title", "Official Website Emblem");
-      uploadForm.append("caption", "Hadiya Zone Official Emblem");
+      uploadForm.append("title", slotConfig.title);
+      uploadForm.append("caption", slotConfig.caption);
+      uploadForm.append("mediaCategory", "System");
 
-      const uploadRes = await portalApi.uploadImage(uploadForm);
+      const uploadRes = await portalApi.uploadSettingsImage(uploadForm);
       const media = uploadRes.data?.data;
 
       if (media?.id) {
         const uploadedPath = media.filePath || media.file_path || "";
-        setFormData((prev) => ({
-          ...prev,
-          logoMediaId: media.id,
-          logoUrl: uploadedPath,
-        }));
+        const nextValues = {
+          [slotConfig.idField]: media.id,
+          [slotConfig.urlField]: uploadedPath,
+        };
+        setFormData((prev) => ({ ...prev, ...nextValues }));
 
         try {
-          await portalApi.updatePortalSettings({
-            portalName: formData.portalName,
-            portalDescription: formData.portalDescription,
-            logoMediaId: media.id,
-            contactEmail: formData.contactEmail,
-            contactPhone: formData.contactPhone,
-            secondaryPhone: formData.secondaryPhone,
-            contactAddress: formData.contactAddress,
-          });
-
+          await portalApi.updatePortalSettings(
+            buildSettingsPayload({ [slotConfig.idField]: media.id }),
+          );
           setStatusMsg({
             type: "success",
-            text: "Emblem updated and saved.",
+            text: `${slotConfig.label} updated and saved.`,
           });
-
           if (onSettingsUpdated) {
-            onSettingsUpdated(uploadedPath);
+            onSettingsUpdated(slotConfig.key === "logo" ? uploadedPath : undefined);
           }
-        } catch (updateErr) {
-          console.warn("Could not auto-save website settings:", updateErr);
+        } catch {
           setStatusMsg({
             type: "success",
-            text: 'Official emblem uploaded. Click "Save Website Settings" below to apply.',
+            text: `${slotConfig.label} uploaded. Click "Save Website Settings" below to apply.`,
           });
         }
       }
@@ -108,10 +147,88 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
         type: "error",
         text:
           err.response?.data?.message ||
-          "Logo upload failed (Max 5MB JPG/PNG/WebP).",
+          `${slotConfig.label} upload failed (Max 5MB JPG/PNG/WebP).`,
       });
     } finally {
-      setUploadingLogo(false);
+      setUploadingField("");
+      e.target.value = "";
+    }
+  };
+
+  const handleMultiHeroUpload = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    setUploadingField("hero");
+    setStatusMsg(null);
+
+    try {
+      const uploadedIds = [];
+      for (const file of files) {
+        const uploadForm = new FormData();
+        uploadForm.append("file", file);
+        uploadForm.append("title", `Homepage Hero Slide (${file.name})`);
+        uploadForm.append("caption", "Hadiya Zone Homepage Hero Background");
+        uploadForm.append("mediaCategory", "System");
+        const uploadRes = await portalApi.uploadSettingsImage(uploadForm);
+        const media = uploadRes.data?.data;
+        if (media?.id) {
+          uploadedIds.push(media.id);
+        }
+      }
+
+      if (uploadedIds.length > 0) {
+        const res = await portalApi.addHeroImages(uploadedIds);
+        const list = Array.isArray(res.data?.data) ? res.data.data : [];
+        setHeroImages(list);
+        setFormData((prev) => ({
+          ...prev,
+          heroMediaId: list[0]?.media_id || prev.heroMediaId,
+          heroImageUrl: list[0]?.file_path || prev.heroImageUrl,
+        }));
+        setStatusMsg({
+          type: "success",
+          text: `Uploaded and added ${uploadedIds.length} homepage background image${uploadedIds.length > 1 ? "s" : ""}.`,
+        });
+        if (onSettingsUpdated) onSettingsUpdated();
+      }
+    } catch (err) {
+      setStatusMsg({
+        type: "error",
+        text:
+          err.response?.data?.message ||
+          "Hero background upload failed (Max 5MB JPG/PNG/WebP per image).",
+      });
+    } finally {
+      setUploadingField("");
+      e.target.value = "";
+    }
+  };
+
+  const handleDeleteHeroSlide = async (mediaId) => {
+    setDeletingHeroId(mediaId);
+    setStatusMsg(null);
+    try {
+      const res = await portalApi.deleteHeroImage(mediaId);
+      const list = Array.isArray(res.data?.data) ? res.data.data : [];
+      setHeroImages(list);
+      setFormData((prev) => ({
+        ...prev,
+        heroMediaId: list[0]?.media_id || null,
+        heroImageUrl: list[0]?.file_path || "",
+      }));
+      setStatusMsg({
+        type: "success",
+        text: "Homepage background image removed.",
+      });
+      if (onSettingsUpdated) onSettingsUpdated();
+    } catch (err) {
+      setStatusMsg({
+        type: "error",
+        text: err.response?.data?.message || "Could not delete hero background image.",
+      });
+    } finally {
+      setDeletingHeroId(null);
     }
   };
 
@@ -121,15 +238,7 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
     setStatusMsg(null);
 
     try {
-      await portalApi.updatePortalSettings({
-        portalName: formData.portalName,
-        portalDescription: formData.portalDescription,
-        logoMediaId: formData.logoMediaId,
-        contactEmail: formData.contactEmail,
-        contactPhone: formData.contactPhone,
-        secondaryPhone: formData.secondaryPhone,
-        contactAddress: formData.contactAddress,
-      });
+      await portalApi.updatePortalSettings(buildSettingsPayload());
       setStatusMsg({
         type: "success",
         text: "Website settings saved successfully.",
@@ -157,19 +266,10 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
 
   return (
     <div className="space-y-5 pb-10">
-      <div className="relative overflow-hidden bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-[0_8px_28px_-12px_rgba(28,25,23,0.08)]">
-        <div className="relative z-10">
-          <span className="text-xs font-medium uppercase tracking-wider text-rose-700">
-            Super Admin Configuration
-          </span>
-          <h1 className="text-2xl sm:text-[28px] font-normal text-stone-900 mt-1">
-            System Settings
-          </h1>
-          <p className="text-sm text-stone-600 mt-1 font-normal">
-            Update the official website title, emblem, headquarters contact
-            details, and description displayed across the public website.
-          </p>
-        </div>
+      <div className="bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-xs">
+        <h1 className="text-2xl font-semibold text-stone-900 tracking-tight">
+          System Settings
+        </h1>
       </div>
 
       {statusMsg && (
@@ -193,43 +293,125 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
         onSubmit={handleSubmit}
         className="bg-white rounded-3xl border border-stone-200/80 p-6 sm:p-7 shadow-[0_6px_24px_-10px_rgba(28,25,23,0.06)] space-y-6"
       >
-        {/* Official Emblem Upload */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-5 pb-6 border-b border-stone-100">
-          <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#24211E] flex items-center justify-center overflow-hidden border border-stone-300 shadow-xs shrink-0">
-            {formData.logoUrl ? (
-              <img
-                src={getMediaUrl(formData.logoUrl)}
-                alt="Website Emblem"
-                className="w-full h-full object-contain p-1.5"
-              />
-            ) : (
-              <Landmark className="w-12 h-12 text-amber-300" />
-            )}
-          </div>
-          <div className="space-y-2">
-            <p className="text-sm font-medium text-stone-900">
-              Official Administration Emblem / Logo
-            </p>
-            <p className="text-xs text-stone-500 font-normal">
-              Accepted formats: PNG, JPG, WebP (Max 5MB). Appears in the top
-              navigation bar and footer.
-            </p>
-            <label className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-800 text-sm font-medium cursor-pointer transition">
-              {uploadingLogo ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+        {/* Official Emblem & Hero Banner */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pb-6 border-b border-stone-100">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="w-24 h-24 rounded-full bg-[#24211E] flex items-center justify-center overflow-hidden border border-stone-300 shadow-xs shrink-0">
+              {formData.logoUrl ? (
+                <img
+                  src={getMediaUrl(formData.logoUrl)}
+                  alt="Website Emblem"
+                  className="w-full h-full object-contain p-1.5"
+                />
               ) : (
-                <Upload className="w-4 h-4 text-rose-600" />
+                <Landmark className="w-10 h-10 text-amber-300" />
               )}
-              <span>
-                {uploadingLogo ? "Uploading..." : "Upload New Emblem"}
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleLogoUpload}
-                className="hidden"
-              />
-            </label>
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium text-stone-900">
+                Official Administration Emblem
+              </p>
+              <p className="text-xs text-stone-500 font-normal">
+                PNG, JPG, WebP (Max 5MB). Shown in Navbar and Login screen.
+              </p>
+              <label className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-medium cursor-pointer transition">
+                {uploadingField === "logo" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5 text-rose-600" />
+                )}
+                <span>
+                  {uploadingField === "logo" ? "Uploading..." : "Upload Emblem"}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) =>
+                    handleMediaSlotUpload(e, {
+                      key: "logo",
+                      label: "Official emblem",
+                      idField: "logoMediaId",
+                      urlField: "logoUrl",
+                      title: "Official Website Emblem",
+                      caption: "Hadiya Zone Official Emblem",
+                    })
+                  }
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-medium text-stone-900">
+                  Homepage Hero Background Slideshow ({heroImages.length})
+                </p>
+                <p className="text-xs text-stone-500 font-normal">
+                  Upload one or multiple background images for the HomePage banner. Click the trash icon to delete any slide.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-medium cursor-pointer transition shrink-0">
+                {uploadingField === "hero" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5 text-rose-600" />
+                )}
+                <span>
+                  {uploadingField === "hero" ? "Uploading..." : "Upload Image(s)"}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handleMultiHeroUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {heroImages.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-stone-300 bg-[#FAF8F5] p-4 flex items-center gap-3 text-xs text-stone-500">
+                <div className="w-12 h-12 rounded-xl bg-stone-900 flex items-center justify-center shrink-0">
+                  <ImageIcon className="w-5 h-5 text-amber-300" />
+                </div>
+                <span>
+                  No custom hero background images uploaded yet. Default Hadiya Zone scenic images will be shown until you upload one or more images above.
+                </span>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {heroImages.map((img, idx) => (
+                  <div
+                    key={img.media_id || img.id}
+                    className="group relative h-24 rounded-2xl bg-stone-900 overflow-hidden border border-stone-300 shadow-2xs"
+                  >
+                    <img
+                      src={getMediaUrl(img.file_path)}
+                      alt={img.title || `Homepage Hero Slide ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-white">
+                      Slide {idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={deletingHeroId === img.media_id}
+                      onClick={() => handleDeleteHeroSlide(img.media_id)}
+                      title="Delete this background image"
+                      className="absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-full bg-rose-600/95 hover:bg-rose-700 text-white shadow-sm transition cursor-pointer disabled:opacity-50"
+                    >
+                      {deletingHeroId === img.media_id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -328,7 +510,123 @@ export default function PortalSettingsPage({ onSettingsUpdated }) {
           </div>
         </div>
 
-        <div className="pt-4 border-t border-stone-100 flex justify-end">
+        {/* Chief Administrator Message & Portrait */}
+        <div className="pt-2 pb-6 border-b border-stone-100 space-y-4">
+          <div className="flex items-center gap-2 text-stone-900 font-medium text-sm">
+            <UserCheck className="w-4 h-4 text-rose-600" />
+            <span>Chief Administrator Spotlight</span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-4 flex items-center gap-4">
+              <div className="w-20 h-24 rounded-2xl bg-stone-100 border border-stone-200 overflow-hidden shrink-0 flex items-center justify-center">
+                {formData.chiefAdminPhotoUrl ? (
+                  <img
+                    src={getMediaUrl(formData.chiefAdminPhotoUrl)}
+                    alt="Chief Administrator Portrait"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <UserCheck className="w-7 h-7 text-stone-400" />
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-stone-800">
+                  Executive Portrait
+                </p>
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-medium cursor-pointer transition">
+                  {uploadingField === "chief" ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5 text-rose-600" />
+                  )}
+                  <span>
+                    {uploadingField === "chief" ? "Uploading..." : "Upload Portrait"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) =>
+                      handleMediaSlotUpload(e, {
+                        key: "chief",
+                        label: "Chief Administrator portrait",
+                        idField: "chiefAdminPhotoMediaId",
+                        urlField: "chiefAdminPhotoUrl",
+                        title: "Chief Administrator Portrait",
+                        caption: "Chief Administrator Official Portrait",
+                      })
+                    }
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="lg:col-span-8 space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-stone-700 uppercase tracking-wider mb-1">
+                  Chief Administrator Name / Title
+                </label>
+                <input
+                  type="text"
+                  value={formData.chiefAdminName}
+                  onChange={(e) =>
+                    setFormData({ ...formData, chiefAdminName: e.target.value })
+                  }
+                  placeholder="e.g., H.E. Chief Administrator of Hadiya Zone"
+                  className="w-full px-4 py-2 text-sm bg-[#FAF8F5] border border-stone-300 rounded-2xl focus:outline-none focus:border-amber-500 font-normal"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-stone-700 uppercase tracking-wider mb-1">
+                  Official Message Excerpt
+                </label>
+                <textarea
+                  rows={3}
+                  value={formData.chiefAdminMessage}
+                  onChange={(e) =>
+                    setFormData({ ...formData, chiefAdminMessage: e.target.value })
+                  }
+                  placeholder="Official welcome statement displayed on the Homepage..."
+                  className="w-full px-4 py-2 text-sm bg-[#FAF8F5] border border-stone-300 rounded-2xl focus:outline-none focus:border-amber-500 font-normal"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Official Social Media Channels */}
+        <div className="space-y-3 pb-4 border-b border-stone-100">
+          <div className="flex items-center gap-2 text-stone-900 font-medium text-sm">
+            <Globe className="w-4 h-4 text-rose-600" />
+            <span>Official Social Media Channels</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {[
+              { field: "facebookUrl", label: "Facebook URL", placeholder: "https://facebook.com/..." },
+              { field: "xUrl", label: "X (Twitter) URL", placeholder: "https://x.com/..." },
+              { field: "youtubeUrl", label: "YouTube URL", placeholder: "https://youtube.com/..." },
+              { field: "telegramUrl", label: "Telegram Channel URL", placeholder: "https://t.me/..." },
+            ].map((item) => (
+              <div key={item.field}>
+                <label className="block text-xs font-medium text-stone-700 uppercase tracking-wider mb-1">
+                  {item.label}
+                </label>
+                <input
+                  type="url"
+                  value={formData[item.field]}
+                  onChange={(e) =>
+                    setFormData({ ...formData, [item.field]: e.target.value })
+                  }
+                  placeholder={item.placeholder}
+                  className="w-full px-4 py-2 text-sm bg-[#FAF8F5] border border-stone-300 rounded-2xl focus:outline-none focus:border-amber-500 font-normal"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="pt-2 flex justify-end">
           <button
             type="submit"
             disabled={saving}

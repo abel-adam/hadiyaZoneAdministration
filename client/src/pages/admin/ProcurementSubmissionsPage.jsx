@@ -4,16 +4,20 @@ import {
   Search,
   Loader2,
   Download,
+  Printer,
   X,
   CheckCircle2,
   AlertCircle,
-  Building2,
   Banknote,
   FileText,
+  Lock,
+  Unlock,
+  MessageSquare,
 } from "lucide-react";
 import { portalApi } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
-import { exportToCsv } from "../../utils/exportReport";
+import { exportToCsv, printExecutiveLetterheadSummary } from "../../utils/exportReport";
+import DualDateBadge from "../../components/common/DualDateBadge";
 
 const BID_STATUSES = [
   "SUBMITTED",
@@ -24,6 +28,16 @@ const BID_STATUSES = [
   "NOT_SELECTED",
   "DISQUALIFIED",
 ];
+
+const BID_TRANSITIONS = {
+  SUBMITTED: ["SUBMITTED", "UNDER_EVALUATION", "TECHNICAL_QUALIFIED", "DISQUALIFIED"],
+  UNDER_EVALUATION: ["UNDER_EVALUATION", "TECHNICAL_QUALIFIED", "SHORTLISTED", "DISQUALIFIED", "NOT_SELECTED"],
+  TECHNICAL_QUALIFIED: ["TECHNICAL_QUALIFIED", "SHORTLISTED", "AWARDED", "NOT_SELECTED", "DISQUALIFIED"],
+  SHORTLISTED: ["SHORTLISTED", "AWARDED", "NOT_SELECTED", "DISQUALIFIED"],
+  AWARDED: ["AWARDED"],
+  NOT_SELECTED: ["NOT_SELECTED"],
+  DISQUALIFIED: ["DISQUALIFIED"],
+};
 
 const STATUS_BADGE = {
   SUBMITTED: "bg-sky-100 text-sky-800",
@@ -36,16 +50,20 @@ const STATUS_BADGE = {
 };
 
 export default function ProcurementSubmissionsPage() {
-  const { user } = useAuth();
-  const isOfficer = user?.role === "DEPARTMENT_OFFICER";
+  useAuth();
 
   const [submissions, setSubmissions] = useState([]);
+  const [tendersList, setTendersList] = useState([]);
+  const [clarifications, setClarifications] = useState([]);
+  const [clarSearch, setClarSearch] = useState("");
+  const [clarPage, setClarPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [tenderFilter, setTenderFilter] = useState("ALL");
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 15;
+  const CLAR_PAGE_SIZE = 8;
   const [feedback, setFeedback] = useState(null);
 
   const [selectedBid, setSelectedBid] = useState(null);
@@ -53,6 +71,9 @@ export default function ProcurementSubmissionsPage() {
   const [evaluatorRemarks, setEvaluatorRemarks] = useState("");
   const [syncTenderAward, setSyncTenderAward] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [openingTenderId, setOpeningTenderId] = useState("");
+  const [answerDrafts, setAnswerDrafts] = useState({});
+  const [savingAnswerId, setSavingAnswerId] = useState("");
   const [modalError, setModalError] = useState("");
   const [downloadingKey, setDownloadingKey] = useState("");
 
@@ -61,6 +82,8 @@ export default function ProcurementSubmissionsPage() {
     try {
       const res = await portalApi.getAdminBidSubmissions({ limit: 200 });
       setSubmissions(res.data?.data || []);
+      setTendersList(res.data?.tenders || []);
+      setClarifications(res.data?.clarifications || []);
     } catch (err) {
       setFeedback({
         type: "error",
@@ -74,6 +97,50 @@ export default function ProcurementSubmissionsPage() {
   useEffect(() => {
     loadSubmissions();
   }, [loadSubmissions]);
+
+  const handleOpenTenderBids = async (tenderId) => {
+    if (!tenderId) return;
+    setOpeningTenderId(String(tenderId));
+    setFeedback(null);
+    try {
+      const res = await portalApi.openTenderBids(tenderId);
+      setFeedback({
+        type: "success",
+        text: res.data?.message || "Sealed financial bids unsealed cleanly.",
+      });
+      await loadSubmissions();
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err.response?.data?.message || "Cannot open sealed bids prior to closing time.",
+      });
+    } finally {
+      setOpeningTenderId("");
+    }
+  };
+
+  const handlePublishClarification = async (clarificationId) => {
+    const answer = (answerDrafts[clarificationId] || "").trim();
+    if (!answer) return;
+    setSavingAnswerId(String(clarificationId));
+    try {
+      await portalApi.answerTenderClarification(clarificationId, {
+        answerText: answer,
+        isPublished: true,
+      });
+      setAnswerDrafts((prev) => ({ ...prev, [clarificationId]: "" }));
+      setFeedback({ type: "success", text: "Official tender clarification published cleanly." });
+      await loadSubmissions();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err.response?.data?.message || "Failed to publish clarification response.",
+      });
+    } finally {
+      setSavingAnswerId("");
+    }
+  };
 
   const openEvaluationModal = (bid) => {
     setSelectedBid(bid);
@@ -100,6 +167,7 @@ export default function ProcurementSubmissionsPage() {
         text: `Updated bid ${selectedBid.reference_code} (${selectedBid.company_name}) to ${nextStatus.replace(/_/g, " ")}.`,
       });
       await loadSubmissions();
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
     } catch (err) {
       setModalError(err.response?.data?.message || "Failed to update bid evaluation.");
     } finally {
@@ -134,18 +202,48 @@ export default function ProcurementSubmissionsPage() {
     }
   };
 
-  const tenderOptions = Array.from(
-    new Map(
-      submissions
-        .filter((b) => b.announcement_content_id)
-        .map((b) => [
-          String(b.announcement_content_id),
-          {
-            id: String(b.announcement_content_id),
-            label: b.bid_reference ? `${b.bid_reference} — ${b.tender_title}` : b.tender_title,
-          },
-        ])
-    ).values()
+  const tenderMap = new Map();
+  tendersList.forEach((t) => {
+    tenderMap.set(String(t.id), {
+      id: String(t.id),
+      label: t.bid_reference ? `${t.bid_reference} — ${t.title}` : t.title,
+      isSealed: Boolean(t.is_financial_sealed),
+      closingAt: t.bid_closing_at,
+    });
+  });
+  submissions
+    .filter((b) => b.announcement_content_id)
+    .forEach((b) => {
+      const key = String(b.announcement_content_id);
+      if (!tenderMap.has(key)) {
+        tenderMap.set(key, {
+          id: key,
+          label: b.bid_reference ? `${b.bid_reference} — ${b.tender_title}` : b.tender_title,
+          isSealed: Boolean(b.is_financial_sealed),
+          closingAt: b.bid_closing_at,
+        });
+      }
+    });
+  const tenderOptions = Array.from(tenderMap.values());
+
+  const selectedTenderObj = tenderOptions.find((t) => t.id === tenderFilter);
+
+  const filteredClarifications = clarifications.filter((cl) => {
+    if (!clarSearch.trim()) return true;
+    const q = clarSearch.toLowerCase();
+    return (
+      cl.company_name?.toLowerCase().includes(q) ||
+      cl.bid_reference?.toLowerCase().includes(q) ||
+      cl.tender_title?.toLowerCase().includes(q) ||
+      cl.question_text?.toLowerCase().includes(q) ||
+      cl.answer_text?.toLowerCase().includes(q)
+    );
+  });
+  const clarTotalPages = Math.max(1, Math.ceil(filteredClarifications.length / CLAR_PAGE_SIZE));
+  const safeClarPage = Math.min(clarPage, clarTotalPages);
+  const paginatedClarifications = filteredClarifications.slice(
+    (safeClarPage - 1) * CLAR_PAGE_SIZE,
+    safeClarPage * CLAR_PAGE_SIZE,
   );
 
   const filtered = submissions.filter((b) => {
@@ -170,10 +268,12 @@ export default function ProcurementSubmissionsPage() {
         { label: "Company Name", key: "company_name" },
         { label: "TIN Number", key: "tin_number" },
         { label: "Trade License No", key: "trade_license_no" },
+        { label: "Trade License Expiry", key: "trade_license_expiry" },
+        { label: "Tax Clearance Ref", key: "tax_clearance_ref" },
         { label: "Contact Person", key: "contact_person" },
         { label: "Phone", key: "contact_phone" },
         { label: "Proposed Amount", key: "proposed_amount" },
-        { label: "CPO Reference", key: "bid_security_cpo_ref" },
+        { label: "CPO Reference", key: "bid_security_ref" },
         { label: "Committee Status", key: "status" },
         { label: "Submitted At", key: "submitted_at" },
       ],
@@ -183,22 +283,13 @@ export default function ProcurementSubmissionsPage() {
 
   return (
     <div className="space-y-5 pb-10">
-      <div className="relative overflow-hidden bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-[0_8px_28px_-12px_rgba(28,25,23,0.08)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <span className="text-xs font-medium uppercase tracking-wider text-rose-700">
-            {isOfficer ? "Department Tender Evaluation Desk" : "Online E-Procurement Vault"}
-          </span>
-          <h1 className="text-2xl sm:text-[28px] font-normal text-stone-900 mt-1">
-            Online Bid Submissions ({submissions.length})
-          </h1>
-          <p className="text-sm text-stone-600 mt-1 font-normal">
-            Review sealed vendor proposals, download private technical/financial bundles, and record procurement committee decisions.
-          </p>
-        </div>
-        <div className="inline-flex items-center gap-2 rounded-2xl bg-stone-100 px-4 py-2 text-xs font-bold text-stone-700">
-          <Gavel className="w-4 h-4 text-[#971A28]" />
-          <span>Publish new tenders in Notices &amp; Bids</span>
-        </div>
+      <div className="bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <h1 className="text-2xl font-semibold text-stone-900 tracking-tight">
+          Online Bid Submissions ({submissions.length})
+        </h1>
+        <span className="text-xs font-medium text-stone-500">
+          {tenderOptions.length} Published Procurement Tender{tenderOptions.length === 1 ? "" : "s"}
+        </span>
       </div>
 
       {feedback && (
@@ -252,6 +343,22 @@ export default function ProcurementSubmissionsPage() {
                 </select>
               )}
 
+              {selectedTenderObj?.isSealed && (
+                <button
+                  type="button"
+                  disabled={openingTenderId === selectedTenderObj.id}
+                  onClick={() => handleOpenTenderBids(selectedTenderObj.id)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
+                >
+                  {openingTenderId === selectedTenderObj.id ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Unlock size={14} />
+                  )}
+                  <span>Formally Open Sealed Bids</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={handleExportRegister}
@@ -260,6 +367,29 @@ export default function ProcurementSubmissionsPage() {
               >
                 <Download size={14} className="text-emerald-700" />
                 <span>Export Register CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  printExecutiveLetterheadSummary({
+                    title: "e-GP Procurement Bid Register",
+                    subtitle: "Department Procurement Evaluation Committee Summary",
+                    columns: [
+                      { label: "Bid Code", key: "reference_code" },
+                      { label: "Tender Ref", key: "bid_reference" },
+                      { label: "Company", key: "company_name" },
+                      { label: "TIN", key: "tin_number" },
+                      { label: "Proposed Amount", key: "proposed_amount" },
+                      { label: "Status", key: "status" },
+                    ],
+                    rows: filtered,
+                  })
+                }
+                disabled={filtered.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold text-[#141517] hover:bg-stone-100 disabled:opacity-40 cursor-pointer"
+              >
+                <Printer size={14} className="text-[#971A28]" />
+                <span>Print Letterhead</span>
               </button>
             </div>
           </div>
@@ -302,7 +432,7 @@ export default function ProcurementSubmissionsPage() {
                   <th className="py-3.5 px-4">Bid Code</th>
                   <th className="py-3.5 px-4">Company &amp; TIN</th>
                   <th className="py-3.5 px-4">Tender</th>
-                  <th className="py-3.5 px-4">Offer Amount</th>
+                  <th className="py-3.5 px-4">Offer Envelope</th>
                   <th className="py-3.5 px-4">Status</th>
                   <th className="py-3.5 px-4 text-right">Evaluate</th>
                 </tr>
@@ -327,8 +457,16 @@ export default function ProcurementSubmissionsPage() {
                         {bid.bid_reference || "Procurement Notice"} • {bid.department_name || "Zone"}
                       </p>
                     </td>
-                    <td className="py-3.5 px-4 font-bold text-emerald-900 whitespace-nowrap">
-                      {bid.proposed_amount}
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      {bid.is_financial_sealed ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-900">
+                          <Lock size={11} /> Sealed Until Opening
+                        </span>
+                      ) : (
+                        <span className="font-bold text-emerald-900">
+                          {bid.proposed_amount}
+                        </span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4">
                       <span
@@ -340,13 +478,26 @@ export default function ProcurementSubmissionsPage() {
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => openEvaluationModal(bid)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#181B20] px-3 py-1.5 text-[11px] font-bold text-[#E5A124] hover:bg-black cursor-pointer"
-                      >
-                        Review &amp; Score
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        {bid.is_financial_sealed && (
+                          <button
+                            type="button"
+                            disabled={openingTenderId === String(bid.announcement_content_id)}
+                            onClick={() => handleOpenTenderBids(bid.announcement_content_id)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-amber-700 cursor-pointer disabled:opacity-50"
+                            title="Open sealed bids after official closing time"
+                          >
+                            <Unlock size={11} /> Open
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openEvaluationModal(bid)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#181B20] px-3 py-1.5 text-[11px] font-bold text-[#E5A124] hover:bg-black cursor-pointer"
+                        >
+                          Review &amp; Score
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -381,6 +532,132 @@ export default function ProcurementSubmissionsPage() {
         )}
       </div>
 
+      {clarifications.length > 0 && (
+        <div className="bg-white rounded-2xl border border-gray-200/80 shadow-sm p-5 space-y-3">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-gray-100 pb-3">
+            <div>
+              <h2 className="text-sm font-bold text-stone-900 inline-flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-[#971A28]" />
+                <span>
+                  Tender Clarification Requests &amp; Corrigenda ({filteredClarifications.length})
+                </span>
+              </h2>
+              <p className="text-[11px] font-semibold text-stone-500 mt-0.5">
+                Published answers appear publicly on the Procurement Portal
+              </p>
+            </div>
+            <div className="relative w-full md:w-72">
+              <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={clarSearch}
+                onChange={(e) => {
+                  setClarSearch(e.target.value);
+                  setClarPage(1);
+                }}
+                placeholder="Filter clarifications by tender or company..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
+              />
+            </div>
+          </div>
+          {paginatedClarifications.length === 0 ? (
+            <p className="py-6 text-center text-xs text-stone-500">
+              No clarification requests matched your search.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {paginatedClarifications.map((cl) => (
+              <div
+                key={cl.id}
+                className="rounded-xl border border-stone-200 bg-stone-50/60 p-4 text-xs space-y-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-stone-900">
+                    <span>{cl.company_name}</span>
+                    {cl.bid_reference && (
+                      <span className="ml-2 font-mono text-[11px] text-[#971A28]">
+                        {cl.bid_reference}
+                      </span>
+                    )}
+                    <span className="ml-2 font-normal text-stone-500">{cl.tender_title}</span>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                      cl.is_published
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-amber-100 text-amber-800"
+                    }`}
+                  >
+                    {cl.is_published ? "Published" : "Awaiting Response"}
+                  </span>
+                </div>
+                <p className="text-stone-700 leading-relaxed">{cl.question_text}</p>
+                {cl.answer_text ? (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-emerald-950">
+                    <span className="font-bold block text-[11px] text-emerald-800 mb-0.5">
+                      Official Answer:
+                    </span>
+                    <p>{cl.answer_text}</p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={answerDrafts[cl.id] || ""}
+                      onChange={(e) =>
+                        setAnswerDrafts((prev) => ({ ...prev, [cl.id]: e.target.value }))
+                      }
+                      placeholder="Type official clarification response for all bidders..."
+                      className="flex-1 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs focus:border-[#971A28] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        savingAnswerId === String(cl.id) ||
+                        !(answerDrafts[cl.id] || "").trim()
+                      }
+                      onClick={() => handlePublishClarification(cl.id)}
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#971A28] px-4 py-2 font-bold text-white hover:bg-[#7E1420] disabled:opacity-50 cursor-pointer"
+                    >
+                      {savingAnswerId === String(cl.id) && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      )}
+                      <span>Publish Official Answer</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+            </div>
+          )}
+          {clarTotalPages > 1 && (
+            <div className="flex items-center justify-between border-t border-gray-100 pt-3 text-xs font-semibold text-gray-600">
+              <span>
+                Page {safeClarPage} of {clarTotalPages} ({filteredClarifications.length} requests)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safeClarPage <= 1}
+                  onClick={() => setClarPage((p) => Math.max(1, p - 1))}
+                  className="rounded-lg border border-gray-300 bg-white px-3 py-1 font-bold disabled:opacity-40 cursor-pointer"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={safeClarPage >= clarTotalPages}
+                  onClick={() => setClarPage((p) => Math.min(clarTotalPages, p + 1))}
+                  className="rounded-lg border border-gray-300 bg-white px-3 py-1 font-bold disabled:opacity-40 cursor-pointer"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {selectedBid && (
         <div
           onClick={() => !saving && setSelectedBid(null)}
@@ -390,18 +667,18 @@ export default function ProcurementSubmissionsPage() {
             onClick={(e) => e.stopPropagation()}
             className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl border border-stone-200"
           >
-            <div className="bg-[#181B20] px-6 py-4 text-white flex items-start justify-between gap-3">
+            <div className="border-b border-stone-200 bg-white px-6 py-4 flex items-start justify-between gap-3">
               <div>
-                <span className="font-mono text-[11px] font-bold text-[#E5A124]">
+                <span className="font-mono text-[11px] font-bold text-[#971A28]">
                   {selectedBid.reference_code} • TIN {selectedBid.tin_number}
                 </span>
-                <h3 className="text-lg font-extrabold">{selectedBid.company_name}</h3>
-                <p className="text-xs text-stone-300 mt-0.5">{selectedBid.tender_title}</p>
+                <h3 className="text-lg font-bold text-stone-900">{selectedBid.company_name}</h3>
+                <p className="text-xs text-stone-500 mt-0.5">{selectedBid.tender_title}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedBid(null)}
-                className="p-1.5 text-stone-400 hover:text-white cursor-pointer"
+                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -415,6 +692,18 @@ export default function ProcurementSubmissionsPage() {
                 </div>
               )}
 
+              {selectedBid.is_financial_sealed && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold flex items-start gap-2.5">
+                  <Lock className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                  <div>
+                    <p className="font-bold">Financial Envelope Sealed (e-GP Security Lock)</p>
+                    <p className="text-[11px] text-amber-800 mt-0.5">
+                      Financial offer amounts and BoQ downloads remain locked on the server until closing passes and a committee officer clicks &quot;Formally Open Sealed Bids&quot;.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-stone-50 border border-stone-200 p-4">
                 <div>
                   <span className="text-stone-400 font-bold uppercase block">Representative</span>
@@ -422,26 +711,58 @@ export default function ProcurementSubmissionsPage() {
                     {selectedBid.contact_person} ({selectedBid.contact_phone})
                   </span>
                   <span className="block text-stone-500">{selectedBid.contact_email}</span>
+                  {selectedBid.fayda_fin && (
+                    <span className="block font-mono text-[11px] text-emerald-800 mt-0.5">
+                      Fayda FIN: {selectedBid.fayda_fin}
+                    </span>
+                  )}
                 </div>
                 <div>
                   <span className="text-stone-400 font-bold uppercase block">Proposed Amount &amp; CPO</span>
-                  <span className="inline-flex items-center gap-1 font-bold text-emerald-900">
-                    <Banknote className="w-3.5 h-3.5" />
-                    {selectedBid.proposed_amount}
-                  </span>
+                  {selectedBid.is_financial_sealed ? (
+                    <span className="inline-flex items-center gap-1 font-bold text-amber-800">
+                      <Lock className="w-3.5 h-3.5" />
+                      SEALED UNTIL BID OPENING
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 font-bold text-emerald-900">
+                      <Banknote className="w-3.5 h-3.5" />
+                      {selectedBid.proposed_amount}
+                    </span>
+                  )}
                   {selectedBid.bid_security_ref && (
                     <span className="block text-stone-600">CPO: {selectedBid.bid_security_ref}</span>
                   )}
                 </div>
                 <div>
-                  <span className="text-stone-400 font-bold uppercase block">Trade License</span>
-                  <span className="font-semibold text-stone-800">{selectedBid.trade_license_no}</span>
+                  <span className="text-stone-400 font-bold uppercase block">Trade License &amp; Tax Clearance</span>
+                  <span className="font-semibold text-stone-800 block">
+                    {selectedBid.trade_license_no}
+                    {selectedBid.trade_license_expiry && (
+                      <span className="text-stone-500 font-normal">
+                        {" "}
+                        (Exp: {String(selectedBid.trade_license_expiry).slice(0, 10)})
+                      </span>
+                    )}
+                  </span>
+                  {selectedBid.tax_clearance_ref && (
+                    <span className="block text-stone-600">
+                      Tax Ref: {selectedBid.tax_clearance_ref}
+                      {selectedBid.tax_clearance_expiry &&
+                        ` (Exp: ${String(selectedBid.tax_clearance_expiry).slice(0, 10)})`}
+                    </span>
+                  )}
                 </div>
                 <div>
-                  <span className="text-stone-400 font-bold uppercase block">Delivery Timeline</span>
-                  <span className="font-semibold text-stone-800">
+                  <span className="text-stone-400 font-bold uppercase block">Delivery Timeline &amp; Dates</span>
+                  <span className="font-semibold text-stone-800 block">
                     {selectedBid.delivery_timeline || "Per Tender Schedule"}
                   </span>
+                  {selectedBid.bid_opening_at && (
+                    <div className="mt-1">
+                      <DualDateBadge date={selectedBid.bid_opening_at} label="Opening" compact />
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -472,16 +793,31 @@ export default function ProcurementSubmissionsPage() {
                 {selectedBid.financial_stored_name && (
                   <button
                     type="button"
-                    disabled={downloadingKey === `${selectedBid.id}-financial`}
+                    disabled={
+                      selectedBid.is_financial_sealed ||
+                      downloadingKey === `${selectedBid.id}-financial`
+                    }
                     onClick={() => handleDownloadFile(selectedBid, "financial")}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 font-bold text-stone-800 hover:bg-stone-50 cursor-pointer"
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 font-bold ${
+                      selectedBid.is_financial_sealed
+                        ? "border-amber-200 bg-amber-50 text-amber-800 opacity-75 cursor-not-allowed"
+                        : "border-stone-300 bg-white text-stone-800 hover:bg-stone-50 cursor-pointer"
+                    }`}
                   >
-                    {downloadingKey === `${selectedBid.id}-financial` ? (
+                    {selectedBid.is_financial_sealed ? (
+                      <Lock className="w-3.5 h-3.5 text-amber-700" />
+                    ) : downloadingKey === `${selectedBid.id}-financial` ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
                       <FileText className="w-3.5 h-3.5 text-amber-700" />
                     )}
-                    <span>Financial / BoQ ({selectedBid.financial_original_name})</span>
+                    <span>
+                      Financial / BoQ (
+                      {selectedBid.is_financial_sealed
+                        ? "Sealed Until Opening"
+                        : selectedBid.financial_original_name}
+                      )
+                    </span>
                   </button>
                 )}
               </div>
@@ -496,7 +832,7 @@ export default function ProcurementSubmissionsPage() {
                     onChange={(e) => setNextStatus(e.target.value)}
                     className="w-full rounded-xl border border-stone-300 px-3 py-2.5 text-sm font-semibold"
                   >
-                    {BID_STATUSES.map((st) => (
+                    {(BID_TRANSITIONS[selectedBid.status] || BID_STATUSES).map((st) => (
                       <option key={st} value={st}>
                         {st.replace(/_/g, " ")}
                       </option>

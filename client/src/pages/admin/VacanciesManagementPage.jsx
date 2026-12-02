@@ -19,6 +19,7 @@ import {
 import { portalApi } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import ConfirmModal from "../../components/common/ConfirmModal";
+import DualDateBadge from "../../components/common/DualDateBadge";
 import { getNowLocalDateTimeStr } from "../../utils/dateSchedule";
 import { exportToCsv } from "../../utils/exportReport";
 
@@ -27,12 +28,30 @@ const EMP_TYPES = ["FULL_TIME", "CONTRACT", "TEMPORARY", "INTERNSHIP"];
 const APP_STATUSES = [
   "SUBMITTED",
   "UNDER_SCREENING",
+  "ELIGIBLE",
+  "DISQUALIFIED",
   "SHORTLISTED",
+  "EXAM",
   "INTERVIEW_SCHEDULED",
   "OFFER_EXTENDED",
+  "SELECTED",
   "HIRED",
   "NOT_SELECTED",
 ];
+
+const APP_TRANSITIONS = {
+  SUBMITTED: ["SUBMITTED", "UNDER_SCREENING", "ELIGIBLE", "DISQUALIFIED", "SHORTLISTED", "NOT_SELECTED"],
+  UNDER_SCREENING: ["UNDER_SCREENING", "ELIGIBLE", "DISQUALIFIED", "SHORTLISTED", "NOT_SELECTED"],
+  ELIGIBLE: ["ELIGIBLE", "SHORTLISTED", "EXAM", "INTERVIEW_SCHEDULED", "DISQUALIFIED", "NOT_SELECTED"],
+  SHORTLISTED: ["SHORTLISTED", "EXAM", "INTERVIEW_SCHEDULED", "OFFER_EXTENDED", "SELECTED", "NOT_SELECTED"],
+  EXAM: ["EXAM", "INTERVIEW_SCHEDULED", "SHORTLISTED", "DISQUALIFIED", "NOT_SELECTED"],
+  INTERVIEW_SCHEDULED: ["INTERVIEW_SCHEDULED", "OFFER_EXTENDED", "SELECTED", "HIRED", "NOT_SELECTED"],
+  OFFER_EXTENDED: ["OFFER_EXTENDED", "SELECTED", "HIRED", "NOT_SELECTED"],
+  SELECTED: ["SELECTED", "HIRED", "NOT_SELECTED"],
+  HIRED: ["HIRED"],
+  DISQUALIFIED: ["DISQUALIFIED"],
+  NOT_SELECTED: ["NOT_SELECTED"],
+};
 
 const STATUS_BADGE = {
   OPEN: "bg-emerald-100 text-emerald-800",
@@ -41,9 +60,13 @@ const STATUS_BADGE = {
   ARCHIVED: "bg-stone-100 text-stone-500",
   SUBMITTED: "bg-sky-100 text-sky-800",
   UNDER_SCREENING: "bg-amber-100 text-amber-800",
+  ELIGIBLE: "bg-teal-100 text-teal-800",
+  DISQUALIFIED: "bg-rose-100 text-rose-800",
   SHORTLISTED: "bg-indigo-100 text-indigo-800",
+  EXAM: "bg-blue-100 text-blue-800",
   INTERVIEW_SCHEDULED: "bg-purple-100 text-purple-800",
   OFFER_EXTENDED: "bg-emerald-100 text-emerald-800",
+  SELECTED: "bg-emerald-200 text-emerald-900",
   HIRED: "bg-emerald-200 text-emerald-900",
   NOT_SELECTED: "bg-rose-100 text-rose-800",
 };
@@ -213,6 +236,7 @@ export default function VacanciesManagementPage() {
       }
       setVacModalOpen(false);
       await loadAll();
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
     } catch (err) {
       setVacModalError(err.response?.data?.message || "Failed to save vacancy.");
     } finally {
@@ -228,6 +252,7 @@ export default function VacanciesManagementPage() {
       setDeleteTarget(null);
       setFeedback({ type: "success", text: `Deleted vacancy ${deleteTarget.vacancy_code}.` });
       await loadAll();
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
     } catch (err) {
       setFeedback({
         type: "error",
@@ -252,6 +277,12 @@ export default function VacanciesManagementPage() {
     if (!selectedApp) return;
     setAppModalError("");
     const nowLocal = getNowLocalDateTimeStr();
+    if (["DISQUALIFIED", "NOT_SELECTED"].includes(appNextStatus) && reviewerRemarks.trim().length < 5) {
+      setAppModalError(
+        "Mandatory justification: please enter clear committee remarks (at least 5 characters) when disqualifying or rejecting a candidate.",
+      );
+      return;
+    }
     if (appNextStatus === "INTERVIEW_SCHEDULED") {
       if (!interviewDate) {
         setAppModalError("Please select an interview date & time when scheduling an interview.");
@@ -276,6 +307,7 @@ export default function VacanciesManagementPage() {
         text: `Candidate ${selectedApp.reference_code} updated to ${appNextStatus.replace(/_/g, " ")}.`,
       });
       await loadAll();
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
     } catch (err) {
       setAppModalError(err.response?.data?.message || "Failed to update candidate stage.");
     } finally {
@@ -365,18 +397,10 @@ export default function VacanciesManagementPage() {
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="flex flex-col gap-4 rounded-3xl border border-stone-200 bg-white p-6 shadow-xs sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[#971A28]">
-            HADIYA ZONE CIVIL SERVICE RECRUITMENT
-          </span>
-          <h1 className="mt-1 text-2xl font-black text-[#141517]">
-            Vacancies &amp; Online Applications
-          </h1>
-          <p className="mt-1 text-xs text-stone-500">
-            Publish open roles, screen submitted CVs &amp; academic credentials, and schedule panel interviews.
-          </p>
-        </div>
+      <div className="flex flex-col gap-4 rounded-3xl border border-stone-200 bg-white p-5 sm:p-6 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-2xl font-semibold text-[#141517] tracking-tight">
+          Vacancies &amp; Online Applications
+        </h1>
 
         <button
           type="button"
@@ -697,18 +721,18 @@ export default function VacanciesManagementPage() {
             onClick={(e) => e.stopPropagation()}
             className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-2xl"
           >
-            <div className="flex items-start justify-between bg-[#181B20] px-6 py-4 text-white">
+            <div className="flex items-start justify-between border-b border-stone-200 bg-white px-6 py-4">
               <div>
-                <span className="font-mono text-[11px] font-bold text-[#E5A124]">
+                <span className="font-mono text-[11px] font-bold text-[#971A28]">
                   {selectedApp.reference_code} • {selectedApp.vacancy_code}
                 </span>
-                <h3 className="text-lg font-extrabold">{selectedApp.applicant_name}</h3>
-                <p className="text-xs text-stone-300">{selectedApp.vacancy_title}</p>
+                <h3 className="text-lg font-bold text-stone-900">{selectedApp.applicant_name}</h3>
+                <p className="text-xs text-stone-500">{selectedApp.vacancy_title}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedApp(null)}
-                className="rounded-lg p-1 text-stone-400 hover:text-white cursor-pointer"
+                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
               >
                 <X size={18} />
               </button>
@@ -723,18 +747,44 @@ export default function VacanciesManagementPage() {
 
               <div className="grid grid-cols-1 gap-3 rounded-2xl bg-[#FAF8F5] p-4 sm:grid-cols-2 border border-stone-200">
                 <div>
+                  <strong>Gender:</strong>{" "}
+                  {selectedApp.gender === "FEMALE"
+                    ? "Female"
+                    : selectedApp.gender === "MALE"
+                      ? "Male"
+                      : "—"}
+                </div>
+                <div>
+                  <strong>Woreda / ID:</strong> {selectedApp.woreda_name || "Outside Zone"}
+                  {selectedApp.national_or_kebele_id
+                    ? ` • ${selectedApp.national_or_kebele_id}`
+                    : ""}
+                  {selectedApp.fayda_fin && (
+                    <span className="block font-mono text-[11px] text-emerald-800 mt-0.5">
+                      Fayda FIN: {selectedApp.fayda_fin} ({selectedApp.fayda_verification_status || "PENDING"})
+                    </span>
+                  )}
+                </div>
+                <div>
                   <strong>Education:</strong> {selectedApp.education_level} ({selectedApp.field_of_study})
                 </div>
                 <div>
-                  <strong>Institution / GPA:</strong> {selectedApp.institution_name || "N/A"}{" "}
-                  {selectedApp.gpa ? `• GPA ${selectedApp.gpa}` : ""}
+                  <strong>Institution / GPA:</strong> {selectedApp.institution_name || "N/A"}
+                  {selectedApp.graduation_year ? ` • ${selectedApp.graduation_year}` : ""}
+                  {selectedApp.gpa ? ` • GPA ${selectedApp.gpa}` : ""}
                 </div>
                 <div>
-                  <strong>Experience:</strong> {selectedApp.years_experience} years{" "}
-                  {selectedApp.current_employer ? `(${selectedApp.current_employer})` : ""}
+                  <strong>Experience:</strong> {selectedApp.years_experience} years
+                  {selectedApp.current_role ? ` • ${selectedApp.current_role}` : ""}
+                  {selectedApp.current_employer ? ` (${selectedApp.current_employer})` : ""}
                 </div>
                 <div>
-                  <strong>Contact:</strong> {selectedApp.applicant_phone} • {selectedApp.applicant_email}
+                  <strong>Contact &amp; Filed:</strong> {selectedApp.applicant_phone} • {selectedApp.applicant_email}
+                  {selectedApp.submitted_at && (
+                    <div className="mt-1">
+                      <DualDateBadge date={selectedApp.submitted_at} compact />
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -762,16 +812,6 @@ export default function VacanciesManagementPage() {
                     <GraduationCap size={14} /> Download Credentials
                   </button>
                 )}
-                {selectedApp.portfolio_or_linkedin && (
-                  <a
-                    href={selectedApp.portfolio_or_linkedin}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 font-bold text-sky-800 hover:bg-sky-100"
-                  >
-                    <ExternalLink size={13} /> Portfolio / LinkedIn
-                  </a>
-                )}
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 border-t border-stone-200 pt-4">
@@ -784,7 +824,7 @@ export default function VacanciesManagementPage() {
                     onChange={(e) => setAppNextStatus(e.target.value)}
                     className="w-full rounded-xl border border-stone-300 px-3 py-2 font-semibold"
                   >
-                    {APP_STATUSES.map((s) => (
+                    {(APP_TRANSITIONS[selectedApp.status] || APP_STATUSES).map((s) => (
                       <option key={s} value={s}>
                         {s.replace(/_/g, " ")}
                       </option>
@@ -819,7 +859,10 @@ export default function VacanciesManagementPage() {
 
                 <div className="sm:col-span-2">
                   <label className="block font-bold text-stone-700 mb-1">
-                    Committee Remarks (Shown on Public /track Page)
+                    Committee Remarks (Shown on Public /track Page){" "}
+                    {["DISQUALIFIED", "NOT_SELECTED"].includes(appNextStatus) && (
+                      <span className="text-[#971A28]">* Required for Disqualification / Rejection</span>
+                    )}
                   </label>
                   <textarea
                     rows={3}
@@ -863,14 +906,14 @@ export default function VacanciesManagementPage() {
             onClick={(e) => e.stopPropagation()}
             className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between bg-[#181B20] px-6 py-4 text-white">
-              <h3 className="text-base font-extrabold">
+            <div className="flex items-center justify-between border-b border-stone-200 bg-white px-6 py-4">
+              <h3 className="text-base font-bold text-stone-900">
                 {editingVacancy ? `Edit Vacancy (${editingVacancy.vacancy_code})` : "Publish New Job Vacancy"}
               </h3>
               <button
                 type="button"
                 onClick={() => setVacModalOpen(false)}
-                className="rounded-lg p-1 text-stone-400 hover:text-white cursor-pointer"
+                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
               >
                 <X size={18} />
               </button>
@@ -1142,7 +1185,9 @@ export default function VacanciesManagementPage() {
         title="Delete Job Vacancy?"
         message={
           deleteTarget
-            ? `Delete "${deleteTarget.title}" (${deleteTarget.vacancy_code}) and all submitted applicant files? This action cannot be undone.`
+            ? Number(deleteTarget.applicants_count || 0) > 0
+              ? `"${deleteTarget.title}" (${deleteTarget.vacancy_code}) already has ${deleteTarget.applicants_count} submitted applicant(s). Permanent deletion is blocked for audit compliance—edit the vacancy and set its status to ARCHIVED instead.`
+              : `Delete empty vacancy "${deleteTarget.title}" (${deleteTarget.vacancy_code})? This action cannot be undone.`
             : ""
         }
         confirmLabel="Delete Vacancy"

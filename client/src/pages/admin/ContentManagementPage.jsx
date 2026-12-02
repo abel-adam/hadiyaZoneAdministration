@@ -18,6 +18,10 @@ import {
 } from "lucide-react";
 import { portalApi, getMediaUrl } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import ConfirmModal from "../../components/common/ConfirmModal";
+import LocalizedAndWoredaFields from "../../components/admin/LocalizedAndWoredaFields";
+import { getNowLocalDateTimeStr } from "../../utils/dateSchedule";
+import { hasPerm, hasAnyPerm } from "../../utils/adminPermissions";
 
 const MODULE_META = {
   NEWS: {
@@ -61,24 +65,26 @@ function toDateTimeLocal(val) {
 export default function ContentManagementPage({
   contentType = "NEWS",
   mySubmissionsMode = false,
+  onNavigateTab,
 }) {
   const { user } = useAuth();
-  const canDirectPublish =
-    user?.role === "SUPER_ADMIN" || user?.role === "APPROVER";
+  const canAuthorContent = hasAnyPerm(user, "create_content", "edit_content");
+  const canDirectPublish = hasPerm(user, "publish_content");
 
   const meta = mySubmissionsMode
     ? {
         badge: "EDITORIAL SUBMISSIONS TRACKER",
         title: "My Submissions",
         subtitle:
-          "Track all articles, announcements, events, and initiatives you submitted for review.",
-        buttonLabel: "Create News Article",
+          "Track all articles, announcements, events, initiatives, and directory entries you created or submitted.",
+        buttonLabel: "New News Article",
       }
     : MODULE_META[contentType] || MODULE_META.NEWS;
 
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
   const [offices, setOffices] = useState([]);
+  const [woredas, setWoredas] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -86,10 +92,15 @@ export default function ContentManagementPage({
 
   // Modal State
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalError, setModalError] = useState("");
   const [editingItem, setEditingItem] = useState(null);
   const [saving, setSaving] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [uploadingGallery, setUploadingGallery] = useState(false);
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [hasPeerReviewer, setHasPeerReviewer] = useState(false);
 
   const [formData, setFormData] = useState({
     title: "",
@@ -97,14 +108,26 @@ export default function ContentManagementPage({
     body: "",
     categoryId: "",
     departmentId: "",
+    woredaId: "",
+    translations: { am: { title: "", summary: "", body: "" }, hdy: { title: "", summary: "", body: "" } },
     coverMediaId: null,
     coverImageUrl: "",
     priorityLevel: "NORMAL",
     isFeatured: false,
+    searchTags: "",
     status: "DRAFT",
-    // Announcement extension
+    // Announcement & Procurement Bid extension
+    announcementKind: "GENERAL_NOTICE",
     expiresAt: "",
     attachmentMediaId: null,
+    attachmentUrl: "",
+    bidReference: "",
+    bidClosingAt: "",
+    bidOpeningAt: "",
+    estimatedBudget: "",
+    procurementMethod: "",
+    awardeeName: "",
+    awardStatus: "",
     // Event extension
     startAt: "",
     endAt: "",
@@ -114,6 +137,11 @@ export default function ContentManagementPage({
     implementationStatus: "ONGOING",
     startDate: "",
     targetCompletion: "",
+    allocatedBudget: "",
+    disbursedBudget: "",
+    progressPercent: 0,
+    contractorOrLead: "",
+    fundingSource: "",
     keyMetrics: "",
     impactHighlights: "",
     galleryMediaIds: [],
@@ -123,20 +151,24 @@ export default function ContentManagementPage({
   const loadModuleData = useCallback(async () => {
     setLoading(true);
     try {
-      const [contentsRes, catsRes, officesRes] = await Promise.allSettled([
+      const [contentsRes, catsRes, officesRes, woredasRes] = await Promise.allSettled([
         portalApi.getAdminContents(
           mySubmissionsMode ? { status: "MY_SUBMISSIONS" } : { type: contentType },
         ),
         typeof portalApi.getCategories === "function"
-          ? portalApi.getCategories(contentType)
+          ? portalApi.getCategories(mySubmissionsMode ? undefined : contentType)
           : Promise.resolve({ data: { data: [] } }),
         typeof portalApi.getOffices === "function"
           ? portalApi.getOffices()
+          : Promise.resolve({ data: { data: [] } }),
+        typeof portalApi.getAdminWoredas === "function"
+          ? portalApi.getAdminWoredas()
           : Promise.resolve({ data: { data: [] } }),
       ]);
 
       if (contentsRes.status === "fulfilled") {
         const all = contentsRes.value.data?.data || [];
+        setHasPeerReviewer(Boolean(contentsRes.value.data?.meta?.hasPeerReviewer));
         setItems(
           mySubmissionsMode
             ? all
@@ -150,6 +182,9 @@ export default function ContentManagementPage({
       }
       if (officesRes.status === "fulfilled") {
         setOffices(officesRes.value.data?.data || []);
+      }
+      if (woredasRes.status === "fulfilled") {
+        setWoredas(woredasRes.value.data?.data || []);
       }
     } catch (err) {
       console.error("Error loading content studio:", err);
@@ -167,19 +202,32 @@ export default function ContentManagementPage({
   const openCreateModal = () => {
     setEditingItem(null);
     setFeedback(null);
+    setModalError("");
     setFormData({
       title: "",
       summary: "",
       body: "",
       categoryId: categories[0]?.id || "",
-      departmentId: user?.departmentId || offices[0]?.id || "",
+      departmentId: user?.departmentId || "",
+      woredaId: "",
+      translations: { am: { title: "", summary: "", body: "" }, hdy: { title: "", summary: "", body: "" } },
       coverMediaId: null,
       coverImageUrl: "",
       priorityLevel: "NORMAL",
       isFeatured: false,
-      status: canDirectPublish ? "PUBLISHED" : "PENDING_REVIEW",
+      searchTags: "",
+      status: canDirectPublish && !hasPeerReviewer ? "PUBLISHED" : "PENDING_REVIEW",
+      announcementKind: "GENERAL_NOTICE",
       expiresAt: "",
       attachmentMediaId: null,
+      attachmentUrl: "",
+      bidReference: "",
+      bidClosingAt: "",
+      bidOpeningAt: "",
+      estimatedBudget: "",
+      procurementMethod: "",
+      awardeeName: "",
+      awardStatus: "",
       startAt: new Date().toISOString().slice(0, 16),
       endAt: "",
       venue: "Main Administration Hall, Hosaena",
@@ -187,6 +235,11 @@ export default function ContentManagementPage({
       implementationStatus: "ONGOING",
       startDate: "",
       targetCompletion: "2027 E.C.",
+      allocatedBudget: "",
+      disbursedBudget: "",
+      progressPercent: 0,
+      contractorOrLead: "",
+      fundingSource: "",
       keyMetrics: "",
       impactHighlights: "",
       galleryMediaIds: [],
@@ -196,21 +249,56 @@ export default function ContentManagementPage({
   };
 
   const openEditModal = (item) => {
+    const directoryTabMap = {
+      SERVICE: "services",
+      DOCUMENT: "documents",
+      TOURISM: "tourism",
+      CULTURE: "tourism",
+    };
+    const directoryTab = directoryTabMap[item.content_type];
+    if (directoryTab) {
+      if (onNavigateTab) {
+        onNavigateTab(directoryTab);
+      } else {
+        setFeedback({
+          type: "error",
+          text: `Edit "${item.title}" inside the ${directoryTab.toUpperCase()} module so its service/document/tourism details are preserved.`,
+        });
+      }
+      return;
+    }
+
     setEditingItem(item);
     setFeedback(null);
+    setModalError("");
     setFormData({
       title: item.title || "",
       summary: item.summary || "",
       body: item.body || "",
-      categoryId: item.category_id || categories[0]?.id || "",
-      departmentId: item.department_id || offices[0]?.id || "",
+      categoryId:
+        item.category_id ||
+        categories.find((c) => !c.content_type || c.content_type === item.content_type)?.id ||
+        "",
+      departmentId: item.department_id || "",
+      woredaId: item.woreda_id || "",
+      translations: item.translations || { am: { title: "", summary: "", body: "" }, hdy: { title: "", summary: "", body: "" } },
       coverMediaId: item.cover_media_id || null,
       coverImageUrl: item.cover_image_url || "",
       priorityLevel: item.priority_level || "NORMAL",
       isFeatured: Boolean(item.is_featured),
+      searchTags: item.search_tags || "",
       status: item.status || "DRAFT",
+      announcementKind: item.announcement_kind || "GENERAL_NOTICE",
       expiresAt: toDateTimeLocal(item.expires_at),
       attachmentMediaId: item.attachment_media_id || null,
+      attachmentUrl: item.attachment_url || "",
+      bidReference: item.bid_reference || "",
+      bidClosingAt: toDateTimeLocal(item.bid_closing_at),
+      bidOpeningAt: toDateTimeLocal(item.bid_opening_at),
+      estimatedBudget: item.estimated_budget || "",
+      procurementMethod: item.procurement_method || "",
+      awardeeName: item.awardee_name || "",
+      awardStatus: item.award_status || "",
       startAt: toDateTimeLocal(item.start_at),
       endAt: toDateTimeLocal(item.end_at),
       venue: item.venue || "Main Administration Hall, Hosaena",
@@ -218,6 +306,11 @@ export default function ContentManagementPage({
       implementationStatus: item.implementation_status || "ONGOING",
       startDate: item.start_date ? String(item.start_date).slice(0, 10) : "",
       targetCompletion: item.target_completion || "",
+      allocatedBudget: item.allocated_budget || "",
+      disbursedBudget: item.disbursed_budget || "",
+      progressPercent: item.progress_percent ?? 0,
+      contractorOrLead: item.contractor_or_lead || "",
+      fundingSource: item.funding_source || "",
       keyMetrics: item.key_metrics || "",
       impactHighlights: item.impact_highlights || "",
       galleryMediaIds: item.gallery_media_ids
@@ -234,6 +327,7 @@ export default function ContentManagementPage({
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadingCover(true);
+    setModalError("");
     try {
       const fd = new FormData();
       fd.append("file", file);
@@ -251,13 +345,12 @@ export default function ContentManagementPage({
         }));
       }
     } catch (err) {
-      setFeedback({
-        type: "error",
-        text:
-          err.response?.data?.message || "Cover image upload failed (Max 5MB).",
-      });
+      setModalError(
+        err.response?.data?.message || "Cover image upload failed (Max 5MB).",
+      );
     } finally {
       setUploadingCover(false);
+      e.target.value = "";
     }
   };
 
@@ -265,6 +358,7 @@ export default function ContentManagementPage({
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
     setUploadingGallery(true);
+    setModalError("");
     try {
       const newIds = [];
       const newUrls = [];
@@ -287,12 +381,12 @@ export default function ContentManagementPage({
         galleryPreviews: [...prev.galleryPreviews, ...newUrls],
       }));
     } catch (err) {
-      setFeedback({
-        type: "error",
-        text: "One or more gallery images failed to upload.",
-      });
+      setModalError(
+        err.response?.data?.message || "One or more gallery images failed to upload.",
+      );
     } finally {
       setUploadingGallery(false);
+      e.target.value = "";
     }
   };
 
@@ -304,9 +398,75 @@ export default function ContentManagementPage({
     }));
   };
 
+  const handleTenderDocUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAttachment(true);
+    setModalError("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("title", `${formData.title || "Notice"} Tender Attachment`);
+      fd.append("mediaCategory", "Document");
+      fd.append("category", "Document");
+      const res = await portalApi.uploadDocument(fd);
+      const uploaded = res.data?.data;
+      if (uploaded) {
+        setFormData((prev) => ({
+          ...prev,
+          attachmentMediaId: uploaded.id,
+          attachmentUrl: uploaded.filePath || uploaded.file_path || "",
+        }));
+      }
+    } catch (err) {
+      setModalError(
+        err.response?.data?.message ||
+          "Tender attachment upload failed (Allowed: PDF, DOCX, XLSX up to 10MB).",
+      );
+    } finally {
+      setUploadingAttachment(false);
+      e.target.value = "";
+    }
+  };
+
   const handleSaveContent = async (targetStatus) => {
+    setModalError("");
     if (!formData.title.trim()) {
-      setFeedback({ type: "error", text: "Title is required." });
+      setModalError("Title is required.");
+      return;
+    }
+
+    const effectiveType = editingItem?.content_type || contentType;
+    const nowLocal = getNowLocalDateTimeStr();
+
+    if (!editingItem) {
+      if (effectiveType === "ANNOUNCEMENT") {
+        if (formData.expiresAt && formData.expiresAt < nowLocal) {
+          setModalError("Notice expiration date & time cannot be in the past.");
+          return;
+        }
+        if (
+          formData.announcementKind === "PROCUREMENT_BID" &&
+          formData.bidClosingAt &&
+          formData.bidClosingAt < nowLocal
+        ) {
+          setModalError("Bid closing date & time cannot be in the past for a new tender.");
+          return;
+        }
+      }
+      if (effectiveType === "EVENT" && formData.startAt && formData.startAt < nowLocal) {
+        setModalError("Event start date & time cannot be in the past.");
+        return;
+      }
+    }
+
+    if (
+      effectiveType === "EVENT" &&
+      formData.startAt &&
+      formData.endAt &&
+      formData.endAt < formData.startAt
+    ) {
+      setModalError("Event end date & time cannot be before start date & time.");
       return;
     }
 
@@ -317,18 +477,28 @@ export default function ContentManagementPage({
       title: formData.title.trim(),
       summary: formData.summary.trim(),
       body: formData.body.trim(),
-      contentType,
+      contentType: effectiveType,
       categoryId: formData.categoryId || null,
       departmentId: formData.departmentId || null,
+      woredaId: formData.woredaId || null,
+      translations: formData.translations,
       coverMediaId: formData.coverMediaId || null,
       priorityLevel: formData.priorityLevel,
       isFeatured: formData.isFeatured,
+      searchTags: formData.searchTags.trim(),
       status: targetStatus,
-      superAdminOverridePublish: targetStatus === "PUBLISHED",
       submitForReview: targetStatus === "PENDING_REVIEW",
       // Extension fields
+      announcementKind: formData.announcementKind || "GENERAL_NOTICE",
       expiresAt: formData.expiresAt || null,
       attachmentMediaId: formData.attachmentMediaId || null,
+      bidReference: formData.bidReference || null,
+      bidClosingAt: formData.bidClosingAt || null,
+      bidOpeningAt: formData.bidOpeningAt || null,
+      estimatedBudget: formData.estimatedBudget || null,
+      procurementMethod: formData.procurementMethod || null,
+      awardeeName: formData.awardeeName || null,
+      awardStatus: formData.awardStatus || null,
       startAt: formData.startAt || null,
       endAt: formData.endAt || null,
       venue: formData.venue || null,
@@ -336,6 +506,11 @@ export default function ContentManagementPage({
       implementationStatus: formData.implementationStatus,
       startDate: formData.startDate || null,
       targetCompletion: formData.targetCompletion || null,
+      allocatedBudget: formData.allocatedBudget || null,
+      disbursedBudget: formData.disbursedBudget || null,
+      progressPercent: formData.progressPercent,
+      contractorOrLead: formData.contractorOrLead || null,
+      fundingSource: formData.fundingSource || null,
       keyMetrics: formData.keyMetrics || null,
       impactHighlights: formData.impactHighlights || null,
       galleryMediaIds: formData.galleryMediaIds,
@@ -357,27 +532,35 @@ export default function ContentManagementPage({
               : `Record saved successfully with status: ${savedStatus}.`,
       });
       await loadModuleData();
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
     } catch (err) {
-      setFeedback({
-        type: "error",
-        text: err.response?.data?.message || "Failed to save record to MySQL.",
-      });
+      setModalError(err.response?.data?.message || "Failed to save record to MySQL.");
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDelete = async (item) => {
-    if (!window.confirm(`Delete "${item.title}" permanently?`)) return;
+  const handleDelete = (item) => {
+    setDeleteTarget(item);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await portalApi.deleteContent(item.id);
-      setFeedback({ type: "success", text: `"${item.title}" deleted.` });
+      await portalApi.deleteContent(deleteTarget.id);
+      setFeedback({ type: "success", text: `"${deleteTarget.title}" deleted.` });
+      setDeleteTarget(null);
       await loadModuleData();
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
     } catch (err) {
       setFeedback({
         type: "error",
         text: err.response?.data?.message || "Failed to delete item.",
       });
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -394,25 +577,21 @@ export default function ContentManagementPage({
   return (
     <div className="space-y-5 pb-10">
       {/* Top Module Header */}
-      <div className="relative overflow-hidden bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-[0_8px_28px_-12px_rgba(28,25,23,0.08)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="relative z-10">
-          <span className="text-xs font-medium uppercase tracking-wider text-rose-700">
-            {meta.badge}
-          </span>
-          <h1 className="text-2xl sm:text-[28px] font-normal text-stone-900 mt-1">
-            {meta.title}
-          </h1>
-          <p className="text-sm text-stone-600 mt-1 font-normal">{meta.subtitle}</p>
-        </div>
+      <div className="bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <h1 className="text-2xl font-semibold text-stone-900 tracking-tight">
+          {meta.title}
+        </h1>
 
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="relative z-10 inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#24211E] hover:bg-[#1A1816] text-white text-sm font-medium shadow-sm transition shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4 text-amber-400" />
-          {meta.buttonLabel}
-        </button>
+        {canAuthorContent && (
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="relative z-10 inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#24211E] hover:bg-[#1A1816] text-white text-sm font-medium shadow-sm transition shrink-0 cursor-pointer"
+          >
+            <Plus className="w-4 h-4 text-amber-400" />
+            {meta.buttonLabel}
+          </button>
+        )}
       </div>
 
       {feedback && (
@@ -523,6 +702,11 @@ export default function ContentManagementPage({
                           <p className="text-[11px] text-gray-500 line-clamp-1 mt-0.5">
                             {item.summary || "No summary description"}
                           </p>
+                          {item.latest_review_comment && (
+                            <p className="mt-1 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">
+                              <strong>Peer Review Note:</strong> {item.latest_review_comment}
+                            </p>
+                          )}
                           {item.gallery_images && (
                             <div className="flex items-center gap-1.5 mt-1">
                               <span className="inline-flex items-center gap-1 text-[10px] text-red-800 bg-red-50 border border-red-200/60 px-2 py-0.5 rounded-md font-extrabold">
@@ -561,24 +745,47 @@ export default function ContentManagementPage({
                       </span>
                     </td>
                     <td className="py-4 px-5 text-right whitespace-nowrap space-x-2">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(item)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-[#141414] font-bold transition"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        Edit
-                      </button>
-                      {(user?.role === "SUPER_ADMIN" ||
-                        item.status !== "PUBLISHED") && (
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(item)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold transition"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                      {(() => {
+                        const isLockedPending =
+                          item.status === "PENDING_REVIEW" && hasPeerReviewer;
+                        const canEditItem =
+                          !isLockedPending &&
+                          (canDirectPublish ||
+                            (canAuthorContent &&
+                              (item.status === "DRAFT" ||
+                                item.status === "RETURNED") &&
+                              Number(item.created_by) === Number(user?.id)));
+                        if (!canEditItem) {
+                          return (
+                            <span className="text-[11px] text-stone-400 font-normal italic">
+                              {isLockedPending
+                                ? "Locked (Peer Review)"
+                                : hasPerm(user, "review_content")
+                                  ? "Use Peer Review Queue"
+                                  : "Locked (" + item.status.replace("_", " ") + ")"}
+                            </span>
+                          );
+                        }
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(item)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-[#141414] font-bold transition cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(item)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        );
+                      })()}
                     </td>
                   </tr>
                 ))}
@@ -592,25 +799,38 @@ export default function ContentManagementPage({
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-gray-200 overflow-hidden my-8">
-            <div className="bg-[#0F1117] text-white px-6 py-4 flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-red-400">
-                  {meta.badge}
-                </span>
-                <h3 className="text-base font-extrabold mt-0.5">
-                  {editingItem ? `Edit ${meta.title}` : meta.buttonLabel}
-                </h3>
-              </div>
+            <div className="border-b border-stone-200 bg-white px-6 py-4 flex items-center justify-between">
+              <h3 className="text-base font-bold text-stone-900">
+                {editingItem ? `Edit ${meta.title}` : meta.buttonLabel}
+              </h3>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="text-gray-400 hover:text-white"
+                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="p-6 max-h-[78vh] overflow-y-auto space-y-4 text-xs">
+              {modalError && (
+                <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 font-bold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{modalError}</span>
+                </div>
+              )}
+
+              {editingItem?.latest_review_comment && (
+                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 space-y-1">
+                  <p className="font-extrabold uppercase tracking-wider text-[11px]">
+                    Peer Review Comment
+                  </p>
+                  <p className="text-xs leading-relaxed">
+                    {editingItem.latest_review_comment}
+                  </p>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2">
                   <label className="block font-bold text-gray-700 uppercase mb-1">
@@ -639,12 +859,18 @@ export default function ContentManagementPage({
                     }
                     className="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl bg-white"
                   >
-                    <option value="">General {contentType}</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.category_name}
-                      </option>
-                    ))}
+                    <option value="">General {editingItem?.content_type || contentType}</option>
+                    {categories
+                      .filter(
+                        (c) =>
+                          !c.content_type ||
+                          c.content_type === (editingItem?.content_type || contentType),
+                      )
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.category_name}
+                        </option>
+                      ))}
                   </select>
                 </div>
 
@@ -767,18 +993,254 @@ export default function ContentManagementPage({
                 )}
               </div>
 
-              {/* Event Specific Fields */}
-              {contentType === "EVENT" && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-xl bg-[#FFFBEB] border border-amber-300">
+              {/* Priority, Featured & Search Tags */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-3.5 rounded-xl bg-gray-50 border border-gray-200">
+                <div>
+                  <label className="block font-bold text-gray-700 uppercase mb-1">
+                    Priority Level
+                  </label>
+                  <select
+                    value={formData.priorityLevel}
+                    onChange={(e) =>
+                      setFormData({ ...formData, priorityLevel: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                  >
+                    <option value="NORMAL">NORMAL</option>
+                    <option value="HIGH">HIGH</option>
+                    <option value="URGENT">URGENT</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-700 uppercase mb-1">
+                    Search Tags (Comma-separated)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. urban, agriculture, budget"
+                    value={formData.searchTags}
+                    onChange={(e) =>
+                      setFormData({ ...formData, searchTags: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                  />
+                </div>
+                <div className="flex items-end pb-1.5">
+                  <label className="inline-flex items-center gap-2 font-bold text-gray-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.isFeatured}
+                      onChange={(e) =>
+                        setFormData({ ...formData, isFeatured: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-[#971A28]"
+                    />
+                    <span>Feature on Homepage Spotlight</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Announcement & Procurement Bid Specific Fields */}
+              {(editingItem?.content_type || contentType) === "ANNOUNCEMENT" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl bg-[#FFFBEB] border border-amber-300">
                   <div>
                     <label className="block font-bold text-gray-700 mb-1">
-                      Start Date & Time *
+                      Notice Classification
+                    </label>
+                    <select
+                      value={formData.announcementKind}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          announcementKind: e.target.value,
+                        })
+                      }
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                    >
+                      <option value="GENERAL_NOTICE">General Notice</option>
+                      <option value="PROCUREMENT_BID">Procurement Bid / Tender</option>
+                      <option value="JOB_VACANCY">Job Vacancy</option>
+                      <option value="DIRECTIVE">Policy Directive</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-gray-700 mb-1">
+                      Notice Expiration Date &amp; Time
                     </label>
                     <input
                       type="datetime-local"
+                      min={!editingItem ? getNowLocalDateTimeStr() : undefined}
+                      value={formData.expiresAt}
+                      onChange={(e) =>
+                        setFormData({ ...formData, expiresAt: e.target.value })
+                      }
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                    />
+                  </div>
+                  {formData.announcementKind === "PROCUREMENT_BID" && (
+                    <>
+                      <div>
+                        <label className="block font-bold text-gray-700 mb-1">
+                          Tender Reference No.
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="e.g. HZ-BID-2026-014"
+                          value={formData.bidReference}
+                          onChange={(e) =>
+                            setFormData({ ...formData, bidReference: e.target.value })
+                          }
+                          className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-gray-700 mb-1">
+                          Bid Closing Date &amp; Time
+                        </label>
+                        <input
+                          type="datetime-local"
+                          min={!editingItem ? getNowLocalDateTimeStr() : undefined}
+                          value={formData.bidClosingAt}
+                          onChange={(e) =>
+                            setFormData({ ...formData, bidClosingAt: e.target.value })
+                          }
+                          className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-gray-700 mb-1">
+                          Formal Bid Opening Date &amp; Time (e-GP Seal Unlock)
+                        </label>
+                        <input
+                          type="datetime-local"
+                          min={formData.bidClosingAt || (!editingItem ? getNowLocalDateTimeStr() : undefined)}
+                          value={formData.bidOpeningAt}
+                          onChange={(e) =>
+                            setFormData({ ...formData, bidOpeningAt: e.target.value })
+                          }
+                          className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-gray-700 mb-1">
+                          Estimated Contract Budget
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="e.g. ETB 12.4 Million"
+                          value={formData.estimatedBudget}
+                          onChange={(e) =>
+                            setFormData({ ...formData, estimatedBudget: e.target.value })
+                          }
+                          className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-gray-700 mb-1">
+                          Procurement Method
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Open National Competitive Bidding"
+                          value={formData.procurementMethod}
+                          onChange={(e) =>
+                            setFormData({
+                              ...formData,
+                              procurementMethod: e.target.value,
+                            })
+                          }
+                          className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-gray-700 mb-1">
+                          Bid Award Status
+                        </label>
+                        <select
+                          value={formData.awardStatus}
+                          onChange={(e) =>
+                            setFormData({ ...formData, awardStatus: e.target.value })
+                          }
+                          className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                        >
+                          <option value="">Open / Pending</option>
+                          <option value="OPEN">OPEN</option>
+                          <option value="UNDER_EVALUATION">UNDER_EVALUATION</option>
+                          <option value="AWARDED">AWARDED</option>
+                          <option value="CANCELLED">CANCELLED</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-gray-700 mb-1">
+                          Awarded Contractor (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.awardeeName}
+                          onChange={(e) =>
+                            setFormData({ ...formData, awardeeName: e.target.value })
+                          }
+                          className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                        />
+                      </div>
+                    </>
+                  )}
+                  <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-amber-200">
+                    <div>
+                      <p className="font-bold text-gray-800">
+                        Tender / Official Notice Attachment (Optional)
+                      </p>
+                      {formData.attachmentUrl && (
+                        <a
+                          href={getMediaUrl(formData.attachmentUrl)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[11px] font-bold text-[#971A28] hover:underline"
+                        >
+                          Attached Document Ready
+                        </a>
+                      )}
+                    </div>
+                    <label className="px-3 py-1.5 rounded-xl bg-[#0F1117] text-white font-bold cursor-pointer">
+                      {uploadingAttachment ? "Uploading..." : "Upload Tender PDF"}
+                      <input
+                        type="file"
+                        accept=".pdf,.docx,.xlsx"
+                        onChange={handleTenderDocUpload}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {/* Event Specific Fields */}
+              {(editingItem?.content_type || contentType) === "EVENT" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl bg-[#FFFBEB] border border-amber-300">
+                  <div>
+                    <label className="block font-bold text-gray-700 mb-1">
+                      Start Date &amp; Time *
+                    </label>
+                    <input
+                      type="datetime-local"
+                      min={!editingItem ? getNowLocalDateTimeStr() : undefined}
                       value={formData.startAt}
                       onChange={(e) =>
                         setFormData({ ...formData, startAt: e.target.value })
+                      }
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-gray-700 mb-1">
+                      End Date &amp; Time
+                    </label>
+                    <input
+                      type="datetime-local"
+                      min={formData.startAt || (!editingItem ? getNowLocalDateTimeStr() : undefined)}
+                      value={formData.endAt}
+                      onChange={(e) =>
+                        setFormData({ ...formData, endAt: e.target.value })
                       }
                       className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
                     />
@@ -813,7 +1275,7 @@ export default function ContentManagementPage({
               )}
 
               {/* Initiative Specific Fields + Multi-Photo Slideshow Upload */}
-              {contentType === "INITIATIVE" && (
+              {(editingItem?.content_type || contentType) === "INITIATIVE" && (
                 <div className="p-4 rounded-xl bg-[#FFFBEB] border border-amber-300 space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
@@ -865,9 +1327,71 @@ export default function ContentManagementPage({
                         className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
                       />
                     </div>
+                    <div>
+                      <label className="block font-bold text-gray-700 mb-1">
+                        Start Date
+                      </label>
+                      <input
+                        type="date"
+                        value={formData.startDate}
+                        onChange={(e) =>
+                          setFormData({ ...formData, startDate: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-gray-700 mb-1">
+                        Target Completion
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 2027 E.C."
+                        value={formData.targetCompletion}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            targetCompletion: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-gray-700 mb-1">
+                        Impact Highlights (semicolon-separated)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Job creation; Clean mobility; Watershed care"
+                        value={formData.impactHighlights}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            impactHighlights: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
+
+              <LocalizedAndWoredaFields
+                woredas={woredas}
+                woredaId={formData.woredaId}
+                onWoredaChange={(wId) =>
+                  setFormData((prev) => ({ ...prev, woredaId: wId }))
+                }
+                translations={formData.translations}
+                onTranslationsChange={(nextTranslations) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    translations: nextTranslations,
+                  }))
+                }
+              />
 
               <div>
                 <label className="block font-bold text-gray-700 uppercase mb-1">
@@ -926,10 +1450,10 @@ export default function ContentManagementPage({
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold cursor-pointer transition shadow-xs"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  Submit for Approval
+                  Submit for Peer Review
                 </button>
 
-                {canDirectPublish && (
+                {canDirectPublish && !hasPeerReviewer ? (
                   <button
                     type="button"
                     disabled={saving}
@@ -943,12 +1467,29 @@ export default function ContentManagementPage({
                     )}
                     Publish Live Now
                   </button>
+                ) : (
+                  <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl">
+                    4-Eyes Policy Active: Colleague approval required before live publication
+                  </span>
                 )}
               </div>
             </div>
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete Published / Draft Record"
+        message={
+          deleteTarget
+            ? `Permanently delete "${deleteTarget.title}" from the database? This cannot be undone.`
+            : ""
+        }
+        busy={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

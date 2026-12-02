@@ -15,13 +15,24 @@ import {
   CalendarDays,
   Send,
   MessageSquare,
+  AlertTriangle,
+  Printer,
+  Settings,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import { portalApi } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import ScheduleCalendar from "../../components/common/ScheduleCalendar";
-import { getTodayLocalDateStr } from "../../utils/dateSchedule";
-import { exportToCsv } from "../../utils/exportReport";
+import DualDateBadge from "../../components/common/DualDateBadge";
+import { getTodayLocalDateStr, getNextBusinessDateStr } from "../../utils/dateSchedule";
+import { exportToCsv, printExecutiveLetterheadSummary } from "../../utils/exportReport";
 import { hasPerm } from "../../utils/adminPermissions";
+import {
+  ServiceRequestDetailModal,
+  AppointmentDetailModal,
+  AssignVisitModal,
+} from "../../features/admin/ServiceRequestModals";
 
 const REQUEST_STATUSES = [
   "SUBMITTED",
@@ -32,6 +43,16 @@ const REQUEST_STATUSES = [
   "COMPLETED",
   "REJECTED",
 ];
+
+const SERVICE_TRANSITIONS = {
+  SUBMITTED: ["SUBMITTED", "UNDER_VERIFICATION", "ACTION_REQUIRED", "APPROVED", "REJECTED"],
+  UNDER_VERIFICATION: ["UNDER_VERIFICATION", "ACTION_REQUIRED", "APPROVED", "READY_FOR_PICKUP", "REJECTED"],
+  ACTION_REQUIRED: ["ACTION_REQUIRED", "UNDER_VERIFICATION", "APPROVED", "REJECTED"],
+  APPROVED: ["APPROVED", "READY_FOR_PICKUP", "COMPLETED", "REJECTED"],
+  READY_FOR_PICKUP: ["READY_FOR_PICKUP", "COMPLETED"],
+  COMPLETED: ["COMPLETED"],
+  REJECTED: ["REJECTED"],
+};
 
 const APPOINTMENT_STATUSES = [
   "BOOKED",
@@ -104,6 +125,36 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
   const [sendingAptReply, setSendingAptReply] = useState(false);
   const [aptModalError, setAptModalError] = useState("");
 
+  // Officer Official Visit Assignment modal state (replaces citizen self-scheduling)
+  const [assignVisitOpen, setAssignVisitOpen] = useState(false);
+  const [assignForm, setAssignForm] = useState({
+    serviceRequestId: null,
+    serviceRefCode: "",
+    departmentId: "",
+    citizenName: "",
+    citizenPhone: "",
+    citizenEmail: "",
+    appointmentDate: getNextBusinessDateStr(true),
+    timeSlot: "08:30-10:00",
+    purpose: "",
+    notes: "",
+  });
+  const [assignSlots, setAssignSlots] = useState([]);
+  const [assignBlockedReason, setAssignBlockedReason] = useState("");
+  const [loadingAssignSlots, setLoadingAssignSlots] = useState(false);
+  const [assigningVisit, setAssigningVisit] = useState(false);
+  const [assignError, setAssignError] = useState("");
+
+  // Slot Capacity & Holiday Schedule Configuration
+  const [scheduleDeptId, setScheduleDeptId] = useState("");
+  const [scheduleConfig, setScheduleConfig] = useState({ slots: [], holidays: [] });
+  const [slotDrafts, setSlotDrafts] = useState({});
+  const [loadingSchedule, setLoadingSchedule] = useState(false);
+  const [savingSlotKey, setSavingSlotKey] = useState("");
+  const [holidayForm, setHolidayForm] = useState({ holidayDate: "", reason: "" });
+  const [savingHoliday, setSavingHoliday] = useState(false);
+  const [deletingHolidayId, setDeletingHolidayId] = useState(null);
+
   useEffect(() => {
     setActiveTab(
       initialTab === "APPOINTMENTS" && canManageAppointments ? "APPOINTMENTS" : "REQUESTS"
@@ -111,13 +162,247 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
   }, [initialTab, canManageAppointments]);
 
   useEffect(() => {
-    if (isSuperAdmin || canTriageTickets) {
+    if (isSuperAdmin || canTriageTickets || canManageAppointments) {
       portalApi
         .getOffices()
         .then((res) => setOffices(res.data?.data || []))
         .catch(() => {});
     }
-  }, [isSuperAdmin, canTriageTickets]);
+  }, [isSuperAdmin, canTriageTickets, canManageAppointments]);
+
+  useEffect(() => {
+    const targetDeptId =
+      assignForm.departmentId || user?.departmentId || user?.department_id || "";
+    if (!assignVisitOpen || !targetDeptId || !assignForm.appointmentDate) {
+      setAssignSlots([]);
+      return;
+    }
+    let active = true;
+    setLoadingAssignSlots(true);
+    setAssignBlockedReason("");
+    portalApi
+      .getAdminAppointmentSlots(targetDeptId, assignForm.appointmentDate)
+      .then((res) => {
+        if (!active) return;
+        const d = res.data?.data || {};
+        const list = Array.isArray(d.slots) ? d.slots : [];
+        setAssignSlots(list);
+        setAssignBlockedReason(d.blockedReason || "");
+        if (
+          list.length > 0 &&
+          !list.some((s) => s.slot === assignForm.timeSlot && s.available)
+        ) {
+          const firstAvail = list.find((s) => s.available);
+          if (firstAvail) {
+            setAssignForm((prev) => ({ ...prev, timeSlot: firstAvail.slot }));
+          }
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setAssignSlots([]);
+          setAssignBlockedReason("");
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingAssignSlots(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [assignVisitOpen, assignForm.departmentId, assignForm.appointmentDate, user]);
+
+  const effectiveScheduleDeptId = isDepartmentScoped
+    ? user?.departmentId || user?.department_id || ""
+    : scheduleDeptId || deptFilter || offices[0]?.id || "";
+
+  const syncSlotDrafts = (slotsArr) => {
+    const next = {};
+    (slotsArr || []).forEach((s) => {
+      next[s.timeSlot] = String(s.capacity ?? 4);
+    });
+    setSlotDrafts(next);
+  };
+
+  const loadScheduleSettings = useCallback(async () => {
+    if (!canManageAppointments || !effectiveScheduleDeptId) return;
+    setLoadingSchedule(true);
+    try {
+      const res = await portalApi.getOfficeScheduleSettings(effectiveScheduleDeptId);
+      const data = res.data?.data || { slots: [], holidays: [] };
+      setScheduleConfig(data);
+      syncSlotDrafts(data.slots);
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err.response?.data?.message || "Failed to load office schedule settings.",
+      });
+    } finally {
+      setLoadingSchedule(false);
+    }
+  }, [canManageAppointments, effectiveScheduleDeptId]);
+
+  useEffect(() => {
+    if (activeTab === "APPOINTMENTS" && aptViewMode === "SCHEDULE") {
+      loadScheduleSettings();
+    }
+  }, [activeTab, aptViewMode, loadScheduleSettings]);
+
+  const handleSaveSlotConfig = async (slotItem, nextCapacity, nextActive) => {
+    if (!effectiveScheduleDeptId) return;
+    const capNum = Number(nextCapacity);
+    if (!Number.isInteger(capNum) || capNum < 0 || capNum > 50) {
+      setFeedback({
+        type: "error",
+        text: "Slot capacity must be a whole number between 0 and 50.",
+      });
+      return;
+    }
+    setSavingSlotKey(slotItem.timeSlot);
+    setFeedback(null);
+    try {
+      const res = await portalApi.upsertOfficeSlotConfig({
+        departmentId: effectiveScheduleDeptId,
+        timeSlot: slotItem.timeSlot,
+        capacity: capNum,
+        isActive: Boolean(nextActive),
+      });
+      const data = res.data?.data || { slots: [], holidays: [] };
+      setScheduleConfig(data);
+      syncSlotDrafts(data.slots);
+      setFeedback({
+        type: "success",
+        text: `Updated slot window ${slotItem.timeSlot} cleanly.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err.response?.data?.message || "Could not update slot capacity.",
+      });
+    } finally {
+      setSavingSlotKey("");
+    }
+  };
+
+  const handleAddHolidayBlock = async (e) => {
+    e.preventDefault();
+    if (!holidayForm.holidayDate || !holidayForm.reason.trim()) return;
+    setSavingHoliday(true);
+    setFeedback(null);
+    try {
+      await portalApi.createOfficeHolidayBlock({
+        departmentId: effectiveScheduleDeptId,
+        holidayDate: holidayForm.holidayDate,
+        reason: holidayForm.reason.trim(),
+      });
+      setHolidayForm({ holidayDate: "", reason: "" });
+      setFeedback({ type: "success", text: "Office holiday closure added." });
+      await loadScheduleSettings();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err.response?.data?.message || "Could not add holiday closure.",
+      });
+    } finally {
+      setSavingHoliday(false);
+    }
+  };
+
+  const handleDeleteHolidayBlock = async (holidayId) => {
+    setDeletingHolidayId(holidayId);
+    setFeedback(null);
+    try {
+      await portalApi.deleteOfficeHolidayBlock(holidayId);
+      setFeedback({ type: "success", text: "Holiday closure removed." });
+      await loadScheduleSettings();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err.response?.data?.message || "Could not remove holiday closure.",
+      });
+    } finally {
+      setDeletingHolidayId(null);
+    }
+  };
+
+  const openAssignVisitModal = (reqItem = null) => {
+    const defaultDeptId =
+      reqItem?.department_id ||
+      user?.departmentId ||
+      user?.department_id ||
+      deptFilter ||
+      offices[0]?.id ||
+      "";
+    setAssignError("");
+    setAssignForm({
+      serviceRequestId: reqItem?.id || null,
+      serviceRefCode: reqItem?.reference_code || "",
+      departmentId: defaultDeptId ? String(defaultDeptId) : "",
+      citizenName: reqItem?.applicant_name || "",
+      citizenPhone: reqItem?.applicant_phone || "",
+      citizenEmail: reqItem?.applicant_email || "",
+      appointmentDate: getNextBusinessDateStr(true),
+      timeSlot: "08:30-10:00",
+      purpose: reqItem
+        ? `Office Verification / Pickup: ${reqItem.service_title}`
+        : "",
+      notes: "",
+    });
+    setAssignVisitOpen(true);
+  };
+
+  const handleAssignVisit = async (e) => {
+    e.preventDefault();
+    setAssignError("");
+    if (assignBlockedReason) {
+      setAssignError(assignBlockedReason);
+      return;
+    }
+    const targetDeptId =
+      assignForm.departmentId || user?.departmentId || user?.department_id || "";
+    if (!targetDeptId && !assignForm.serviceRequestId) {
+      setAssignError("Please select the handling sector department.");
+      return;
+    }
+    if (!assignForm.serviceRequestId && (!assignForm.citizenName.trim() || !assignForm.citizenPhone.trim())) {
+      setAssignError("Applicant name and active phone number are required.");
+      return;
+    }
+    setAssigningVisit(true);
+    try {
+      const payload = {
+        serviceRequestId: assignForm.serviceRequestId || undefined,
+        departmentId: targetDeptId ? Number(targetDeptId) : undefined,
+        citizenName: assignForm.serviceRequestId ? undefined : assignForm.citizenName.trim(),
+        citizenPhone: assignForm.serviceRequestId ? undefined : assignForm.citizenPhone.trim(),
+        citizenEmail:
+          assignForm.serviceRequestId || !assignForm.citizenEmail.trim()
+            ? undefined
+            : assignForm.citizenEmail.trim(),
+        appointmentDate: assignForm.appointmentDate,
+        timeSlot: assignForm.timeSlot,
+        purpose: assignForm.purpose.trim() || undefined,
+        notes: assignForm.notes.trim() || undefined,
+      };
+      const res = await portalApi.assignAdminAppointment(payload);
+      const d = res.data?.data || {};
+      setAssignVisitOpen(false);
+      setSelectedReq(null);
+      setFeedback({
+        type: "success",
+        text: `Assigned official visit ${d.confirmationCode || ""} for ${d.appointmentDate || assignForm.appointmentDate} (${d.timeSlot || assignForm.timeSlot}). Citizen notified.`,
+      });
+      setActiveTab("APPOINTMENTS");
+      await loadData();
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
+    } catch (err) {
+      setAssignError(
+        err.response?.data?.message || "Could not assign office visit slot."
+      );
+    } finally {
+      setAssigningVisit(false);
+    }
+  };
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -187,6 +472,7 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
         text: `Updated ${selectedReq.reference_code} to ${nextStatus.replace(/_/g, " ")}.`,
       });
       await loadData();
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
     } catch (err) {
       setModalError(
         err.response?.data?.message || "Failed to update service request status."
@@ -212,6 +498,7 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
       });
       setSelectedReq(null);
       await loadData();
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
     } catch (err) {
       setModalError(err.response?.data?.message || "Could not reassign department.");
     } finally {
@@ -233,6 +520,7 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
         text: res.data?.message || `Reassigned ${reqItem.reference_code} cleanly.`,
       });
       await loadData();
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
     } catch (err) {
       setFeedback({
         type: "error",
@@ -278,6 +566,7 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
         text: `Appointment ${apt.confirmation_code} marked as ${statusVal.replace(/_/g, " ")}.`,
       });
       await loadData();
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
     } catch (err) {
       setFeedback({
         type: "error",
@@ -331,6 +620,7 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
         text: `Appointment ${selectedApt.confirmation_code} updated to ${aptNextStatus.replace(/_/g, " ")}.`,
       });
       await refreshSelectedAppointment(selectedApt.id);
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
     } catch (err) {
       setAptModalError(
         err.response?.data?.message || "Failed to update appointment status."
@@ -360,6 +650,7 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
           : `Internal private staff note saved on ${selectedApt.confirmation_code}.`,
       });
       await refreshSelectedAppointment(selectedApt.id);
+      window.dispatchEvent(new Event("hadiya:stats-updated"));
     } catch (err) {
       setAptModalError(
         err.response?.data?.message || "Could not post appointment response."
@@ -432,26 +723,12 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
 
   return (
     <div className="space-y-5 pb-10">
-      <div className="relative overflow-hidden bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-[0_8px_28px_-12px_rgba(28,25,23,0.08)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="relative z-10">
-          <span className="text-xs font-medium uppercase tracking-wider text-rose-700">
-            {isDepartmentScoped
-              ? "Department Case Worker Desk"
-              : isTriageOnly
-                ? "E-Service Ticket Routing & SLA Oversight"
-                : "Citizen E-Services & Appointments"}
-          </span>
-          <h1 className="text-2xl sm:text-[28px] font-normal text-stone-900 mt-1">
-            {activeTab === "REQUESTS"
-              ? `${isTriageOnly ? "E-Service Ticket Triage" : "Citizen Service Requests"} (${reqMeta.total || requests.length})`
-              : `Hosaena Office Appointments (${aptMeta.total || appointments.length})`}
-          </h1>
-          <p className="text-sm text-stone-600 mt-1 font-normal">
-            {isTriageOnly
-              ? "Monitor cross-department e-service queues and transfer misrouted tickets. Citizen ID scans and approvals remain restricted to Department Officers."
-              : "Verify private citizen attachments, progress e-service workflows, and check in scheduled visitors."}
-          </p>
-        </div>
+      <div className="bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <h1 className="text-2xl font-semibold text-stone-900 tracking-tight">
+          {activeTab === "REQUESTS"
+            ? `${isTriageOnly ? "E-Service Ticket Triage" : "Citizen Service Requests"} (${reqMeta.total || requests.length})`
+            : `Hosaena Office Appointments (${aptMeta.total || appointments.length})`}
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
@@ -488,6 +765,16 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
               <span>Appointments ({aptMeta.total || appointments.length})</span>
             </button>
           )}
+          {canManageAppointments && (
+            <button
+              type="button"
+              onClick={() => openAssignVisitModal(null)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#971A28] hover:bg-[#7E1420] px-4 py-2 text-xs font-bold text-white shadow-sm transition cursor-pointer"
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Assign Visit</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExportCsv}
@@ -496,6 +783,42 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
           >
             <Download className="w-3.5 h-3.5 text-emerald-700" />
             <span>Export CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              printExecutiveLetterheadSummary({
+                title:
+                  activeTab === "REQUESTS"
+                    ? "Citizen E-Service Applications Summary"
+                    : "Hosaena Office Visit Schedule Summary",
+                subtitle: "Monthly Departmental Operations Register",
+                columns:
+                  activeTab === "REQUESTS"
+                    ? [
+                        { label: "Tracking Code", key: "reference_code" },
+                        { label: "Applicant", key: "applicant_name" },
+                        { label: "Service", key: "service_title" },
+                        { label: "Department", key: "office_name" },
+                        { label: "Status", key: "status" },
+                        { label: "Submitted", value: (r) => String(r.submitted_at || "").slice(0, 10) },
+                      ]
+                    : [
+                        { label: "Pass Code", key: "confirmation_code" },
+                        { label: "Visitor", key: "citizen_name" },
+                        { label: "Visit Date", value: (a) => String(a.appointment_date || "").slice(0, 10) },
+                        { label: "Slot", key: "time_slot" },
+                        { label: "Department", key: "office_name" },
+                        { label: "Status", key: "status" },
+                      ],
+                rows: activeTab === "REQUESTS" ? requests : appointments,
+              })
+            }
+            disabled={activeTab === "REQUESTS" ? requests.length === 0 : appointments.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-4 py-2 text-xs font-bold text-stone-800 hover:bg-stone-100 disabled:opacity-40 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5 text-[#971A28]" />
+            <span>Print Letterhead</span>
           </button>
         </div>
       </div>
@@ -518,23 +841,31 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
       <div className="bg-white rounded-2xl border border-gray-200/80 shadow-sm overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-gray-100 space-y-3">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="relative w-full md:w-80">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setReqPage(1);
-                  setAptPage(1);
-                }}
-                placeholder="Search code (HZ-SRV / HZ-APT), citizen name, or phone..."
-                className="w-full pl-10 pr-4 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
-              />
-            </div>
+            {!(activeTab === "APPOINTMENTS" && aptViewMode === "SCHEDULE") ? (
+              <div className="relative w-full md:w-80">
+                <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setReqPage(1);
+                    setAptPage(1);
+                  }}
+                  placeholder="Search code (HZ-SRV / HZ-APT), citizen name, or phone..."
+                  className="w-full pl-10 pr-4 py-2 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
+                />
+              </div>
+            ) : (
+              <div className="text-xs font-bold text-stone-700">
+                Office Visit Slot &amp; Holiday Configuration
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-2">
-              {isSuperAdmin && offices.length > 0 && (
+              {!(activeTab === "APPOINTMENTS" && aptViewMode === "SCHEDULE") &&
+                isSuperAdmin &&
+                offices.length > 0 && (
                 <select
                   value={deptFilter}
                   onChange={(e) => {
@@ -575,33 +906,45 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
                     <CalendarDays size={13} />
                     <span>Calendar</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setAptViewMode("SCHEDULE")}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold cursor-pointer ${
+                      aptViewMode === "SCHEDULE" ? "bg-[#181B20] text-[#E5A124]" : "text-gray-600"
+                    }`}
+                  >
+                    <Settings size={13} />
+                    <span>Slots &amp; Holidays</span>
+                  </button>
                 </div>
               )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {["ALL", ...(activeTab === "REQUESTS" ? REQUEST_STATUSES : APPOINTMENT_STATUSES)].map(
-              (st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => {
-                    setStatusFilter(st);
-                    setReqPage(1);
-                    setAptPage(1);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
-                    statusFilter === st
-                      ? "bg-[#0F1117] text-white border-l-2 border-red-600"
-                      : "bg-gray-100 text-gray-600 hover:bg-gray-200"
-                  }`}
-                >
-                  {st.replace(/_/g, " ")}
-                </button>
-              )
-            )}
-          </div>
+          {!(activeTab === "APPOINTMENTS" && aptViewMode === "SCHEDULE") && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {["ALL", ...(activeTab === "REQUESTS" ? REQUEST_STATUSES : APPOINTMENT_STATUSES)].map(
+                (st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter(st);
+                      setReqPage(1);
+                      setAptPage(1);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                      statusFilter === st
+                        ? "bg-[#0F1117] text-white border-l-2 border-red-600"
+                        : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                    }`}
+                  >
+                    {st.replace(/_/g, " ")}
+                  </button>
+                )
+              )}
+            </div>
+          )}
         </div>
 
         {loading ? (
@@ -623,7 +966,7 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
                       <th className="py-3.5 px-5">Tracking Code</th>
                       <th className="py-3.5 px-4">Applicant</th>
                       <th className="py-3.5 px-4">Service &amp; Desk</th>
-                      <th className="py-3.5 px-4">Files</th>
+                      <th className="py-3.5 px-4">Files &amp; SLA</th>
                       <th className="py-3.5 px-4">Status</th>
                       <th className="py-3.5 px-5 text-right">
                         {isTriageOnly ? "Route Department" : "Process"}
@@ -637,8 +980,8 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
                           <span className="font-mono font-extrabold text-[#971A28] bg-rose-50 px-2.5 py-1 rounded-md border border-rose-200">
                             {reqItem.reference_code}
                           </span>
-                          <div className="text-[10px] text-stone-400 mt-1">
-                            {new Date(reqItem.submitted_at).toLocaleDateString()}
+                          <div className="mt-1.5">
+                            <DualDateBadge date={reqItem.submitted_at} compact />
                           </div>
                         </td>
                         <td className="py-4 px-4">
@@ -649,6 +992,11 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
                             {reqItem.applicant_phone}
                             {reqItem.woreda_name ? ` • ${reqItem.woreda_name}` : ""}
                           </p>
+                          {reqItem.fayda_fin && (
+                            <span className="inline-block mt-0.5 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-800">
+                              Fayda: {reqItem.fayda_fin}
+                            </span>
+                          )}
                         </td>
                         <td className="py-4 px-4 max-w-xs">
                           <p className="font-bold text-[#141414] truncate">
@@ -658,10 +1006,20 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
                             {reqItem.office_name}
                           </p>
                         </td>
-                        <td className="py-4 px-4 text-stone-600 font-semibold">
-                          {isTriageOnly
-                            ? "Protected (Dept Only)"
-                            : `${Array.isArray(reqItem.attachments) ? reqItem.attachments.length : 0} attached`}
+                        <td className="py-4 px-4 text-stone-600 font-semibold space-y-1">
+                          <div>
+                            {isTriageOnly
+                              ? "Protected (Dept Only)"
+                              : `${Array.isArray(reqItem.attachments) ? reqItem.attachments.length : 0} attached`}
+                          </div>
+                          {reqItem.is_overdue ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-300 px-2 py-0.5 text-[10px] font-extrabold text-rose-800">
+                              <AlertTriangle className="w-3 h-3" />
+                              SLA OVERDUE (LVL {reqItem.escalation_level || 1})
+                            </span>
+                          ) : reqItem.sla_due_at ? (
+                            <DualDateBadge date={reqItem.sla_due_at} label="SLA" compact />
+                          ) : null}
                         </td>
                         <td className="py-4 px-4">
                           <span
@@ -731,6 +1089,203 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
               )}
             </div>
           )
+        ) : aptViewMode === "SCHEDULE" ? (
+          <div className="p-5 sm:p-6 space-y-6">
+            {!isDepartmentScoped && offices.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-[#FAF8F5] px-4 py-3 text-xs">
+                <span className="font-bold text-stone-700">Configuring Department Schedule:</span>
+                <select
+                  value={String(effectiveScheduleDeptId)}
+                  onChange={(e) => setScheduleDeptId(e.target.value)}
+                  className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 font-semibold text-stone-800"
+                >
+                  {offices.map((o) => (
+                    <option key={o.id} value={String(o.id)}>
+                      {o.office_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {loadingSchedule ? (
+              <div className="py-12 flex items-center justify-center gap-2 text-xs text-stone-500">
+                <Loader2 className="w-5 h-5 animate-spin text-[#971A28]" />
+                <span>Loading office slot capacities and holiday blocks...</span>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-6 rounded-2xl border border-stone-200 bg-[#FAF8F5] p-5 space-y-4">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#971A28]">
+                      Daily Desk Capacity
+                    </span>
+                    <h3 className="text-sm font-extrabold text-stone-900">
+                      Appointment Time Windows
+                    </h3>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      Control how many visitors can be booked per window or temporarily pause a window.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {(scheduleConfig.slots || []).map((slotItem) => {
+                      const draftVal =
+                        slotDrafts[slotItem.timeSlot] ?? String(slotItem.capacity);
+                      const isDirty = Number(draftVal) !== Number(slotItem.capacity);
+                      return (
+                        <div
+                          key={`${effectiveScheduleDeptId}-${slotItem.timeSlot}`}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white p-3 text-xs"
+                        >
+                          <div>
+                            <span className="font-mono font-bold text-stone-900 block">
+                              {slotItem.timeSlot}
+                            </span>
+                            <span className="text-[11px] text-stone-500">
+                              {slotItem.isActive ? "Accepting Desk Bookings" : "Paused"}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <label className="text-[11px] font-semibold text-stone-600">
+                              Capacity:
+                              <input
+                                type="number"
+                                min={0}
+                                max={50}
+                                value={draftVal}
+                                onChange={(e) =>
+                                  setSlotDrafts((prev) => ({
+                                    ...prev,
+                                    [slotItem.timeSlot]: e.target.value,
+                                  }))
+                                }
+                                className="ml-1.5 w-16 rounded-lg border border-stone-300 px-2 py-1 text-xs font-bold text-stone-900"
+                              />
+                            </label>
+                            {isDirty && (
+                              <button
+                                type="button"
+                                disabled={savingSlotKey === slotItem.timeSlot}
+                                onClick={() =>
+                                  handleSaveSlotConfig(slotItem, draftVal, slotItem.isActive)
+                                }
+                                className="rounded-lg bg-[#24211E] hover:bg-black px-2.5 py-1.5 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+                              >
+                                Save
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={savingSlotKey === slotItem.timeSlot}
+                              onClick={() =>
+                                handleSaveSlotConfig(slotItem, draftVal, !slotItem.isActive)
+                              }
+                              className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold cursor-pointer ${
+                                slotItem.isActive
+                                  ? "bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100"
+                                  : "bg-stone-100 text-stone-700 border border-stone-300 hover:bg-stone-200"
+                              }`}
+                            >
+                              {savingSlotKey === slotItem.timeSlot
+                                ? "Saving..."
+                                : slotItem.isActive
+                                  ? "Active"
+                                  : "Paused"}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-6 rounded-2xl border border-stone-200 bg-[#FAF8F5] p-5 space-y-4">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#971A28]">
+                      Scheduled Closures
+                    </span>
+                    <h3 className="text-sm font-extrabold text-stone-900">
+                      Public Holidays &amp; Office Closure Blocks
+                    </h3>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      Prevent office visit assignments on specific dates.
+                    </p>
+                  </div>
+
+                  <form onSubmit={handleAddHolidayBlock} className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
+                    <input
+                      type="date"
+                      required
+                      min={getTodayLocalDateStr()}
+                      value={holidayForm.holidayDate}
+                      onChange={(e) =>
+                        setHolidayForm((prev) => ({ ...prev, holidayDate: e.target.value }))
+                      }
+                      className="sm:col-span-4 rounded-xl border border-stone-300 bg-white px-3 py-2 font-semibold"
+                    />
+                    <input
+                      type="text"
+                      required
+                      maxLength={200}
+                      placeholder="Closure reason (e.g. Zone Assembly)"
+                      value={holidayForm.reason}
+                      onChange={(e) =>
+                        setHolidayForm((prev) => ({ ...prev, reason: e.target.value }))
+                      }
+                      className="sm:col-span-5 rounded-xl border border-stone-300 bg-white px-3 py-2"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingHoliday}
+                      className="sm:col-span-3 inline-flex items-center justify-center gap-1 rounded-xl bg-[#971A28] hover:bg-[#7E1420] text-white font-bold px-3 py-2 cursor-pointer disabled:opacity-50"
+                    >
+                      <Plus size={13} />
+                      <span>{savingHoliday ? "Saving..." : "Block Date"}</span>
+                    </button>
+                  </form>
+
+                  <div className="space-y-2 max-h-64 overflow-y-auto">
+                    {(scheduleConfig.holidays || []).length === 0 ? (
+                      <p className="py-6 text-center text-xs text-stone-400">
+                        No holiday or closure blocks configured.
+                      </p>
+                    ) : (
+                      scheduleConfig.holidays.map((h) => (
+                        <div
+                          key={h.id}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs"
+                        >
+                          <div>
+                            <span className="font-mono font-bold text-[#971A28]">
+                              {h.holiday_date}
+                            </span>
+                            {h.isZoneWide && (
+                              <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                Zone-Wide
+                              </span>
+                            )}
+                            <p className="text-stone-700 font-medium mt-0.5">{h.reason}</p>
+                          </div>
+                          {(!isDepartmentScoped || !h.isZoneWide) && (
+                            <button
+                              type="button"
+                              disabled={deletingHolidayId === h.id}
+                              onClick={() => handleDeleteHolidayBlock(h.id)}
+                              className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100 cursor-pointer disabled:opacity-50"
+                              title="Remove closure"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         ) : aptViewMode === "CALENDAR" ? (
           <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <div className="lg:col-span-7">
@@ -962,481 +1517,64 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
         )}
       </div>
 
-      {/* Inspect & Update Service Request Modal */}
-      {selectedReq && (
-        <div
-          onClick={() => setSelectedReq(null)}
-          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden my-6"
-          >
-            <div className="bg-[#181B20] text-white px-6 py-4 flex items-center justify-between">
-              <div>
-                <span className="font-mono text-xs font-bold text-amber-400">
-                  {selectedReq.reference_code}
-                </span>
-                <h3 className="text-base font-extrabold">
-                  {selectedReq.service_title}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedReq(null)}
-                className="text-stone-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      {/* Extracted Modals for Cleaner Component Modularity */}
+      <ServiceRequestDetailModal
+        selectedReq={selectedReq}
+        setSelectedReq={setSelectedReq}
+        handleSaveRequestDecision={handleSaveRequestDecision}
+        modalError={modalError}
+        isSuperAdmin={isSuperAdmin}
+        offices={offices}
+        reassignDeptId={reassignDeptId}
+        setReassignDeptId={setReassignDeptId}
+        reassigning={reassigning}
+        handleReassignDepartment={handleReassignDepartment}
+        downloadingId={downloadingId}
+        handleDownloadAttachment={handleDownloadAttachment}
+        nextStatus={nextStatus}
+        setNextStatus={setNextStatus}
+        serviceTransitions={SERVICE_TRANSITIONS}
+        requestStatuses={REQUEST_STATUSES}
+        officerRemarks={officerRemarks}
+        setOfficerRemarks={setOfficerRemarks}
+        canManageAppointments={canManageAppointments}
+        openAssignVisitModal={openAssignVisitModal}
+        savingDecision={savingDecision}
+      />
 
-            <form
-              onSubmit={handleSaveRequestDecision}
-              className="p-6 max-h-[80vh] overflow-y-auto space-y-4 text-xs"
-            >
-              {modalError && (
-                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 font-bold flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{modalError}</span>
-                </div>
-              )}
+      <AppointmentDetailModal
+        selectedApt={selectedApt}
+        setSelectedApt={setSelectedApt}
+        aptModalError={aptModalError}
+        aptReplyText={aptReplyText}
+        setAptReplyText={setAptReplyText}
+        aptReplyPublic={aptReplyPublic}
+        setAptReplyPublic={setAptReplyPublic}
+        aptNextStatus={aptNextStatus}
+        setAptNextStatus={setAptNextStatus}
+        appointmentStatuses={APPOINTMENT_STATUSES}
+        sendingAptReply={sendingAptReply}
+        handlePostAppointmentReply={handlePostAppointmentReply}
+        handleSaveAppointmentStatus={handleSaveAppointmentStatus}
+        aptOfficerNotes={aptOfficerNotes}
+        setAptOfficerNotes={setAptOfficerNotes}
+        savingAptStatus={savingAptStatus}
+      />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-[#FAF8F5] border border-stone-200 p-4">
-                <div>
-                  <span className="text-stone-400 font-semibold block">Applicant</span>
-                  <span className="font-bold text-stone-900">{selectedReq.applicant_name}</span>
-                </div>
-                <div>
-                  <span className="text-stone-400 font-semibold block">Phone / Email</span>
-                  <span className="font-bold text-stone-900">
-                    {selectedReq.applicant_phone}
-                    {selectedReq.applicant_email ? ` • ${selectedReq.applicant_email}` : ""}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-stone-400 font-semibold block">ID / Woreda</span>
-                  <span className="font-bold text-stone-900">
-                    {selectedReq.national_or_kebele_id || "Not provided"}
-                    {selectedReq.woreda_name ? ` • ${selectedReq.woreda_name}` : ""}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-stone-400 font-semibold block">QR Hash</span>
-                  <span className="font-mono text-stone-700">
-                    {selectedReq.qr_verification_hash}
-                  </span>
-                </div>
-              </div>
-
-              {isSuperAdmin && offices.length > 0 && (
-                <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2">
-                  <label className="block font-bold text-amber-900">
-                    Reassign Handling Department (Misrouted Ticket Control)
-                  </label>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <select
-                      value={reassignDeptId}
-                      onChange={(e) => setReassignDeptId(e.target.value)}
-                      className="flex-1 rounded-xl border border-amber-300 bg-white px-3 py-2 font-semibold text-stone-800"
-                    >
-                      {offices.map((o) => (
-                        <option key={o.id} value={String(o.id)}>
-                          {o.office_name}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      disabled={
-                        reassigning ||
-                        !reassignDeptId ||
-                        Number(reassignDeptId) === Number(selectedReq.department_id)
-                      }
-                      onClick={handleReassignDepartment}
-                      className="rounded-xl bg-[#181B20] px-4 py-2 font-bold text-[#E5A124] hover:bg-black disabled:opacity-40 cursor-pointer shrink-0"
-                    >
-                      {reassigning ? "Transferring..." : "Transfer Ticket"}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {selectedReq.applicant_notes && (
-                <div className="rounded-2xl border border-stone-200 p-4 bg-white">
-                  <span className="font-bold text-stone-700 block mb-1">
-                    Citizen Notes
-                  </span>
-                  <p className="text-stone-600 leading-relaxed whitespace-pre-line">
-                    {selectedReq.applicant_notes}
-                  </p>
-                </div>
-              )}
-
-              {/* Private Attachments */}
-              <div className="space-y-2">
-                <p className="font-bold uppercase tracking-wider text-stone-600">
-                  Private Verification Attachments (
-                  {Array.isArray(selectedReq.attachments) ? selectedReq.attachments.length : 0})
-                </p>
-                {!Array.isArray(selectedReq.attachments) ||
-                selectedReq.attachments.length === 0 ? (
-                  <p className="text-stone-400 italic">No supporting documents uploaded.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {selectedReq.attachments.map((att) => (
-                      <div
-                        key={att.id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-bold text-stone-900 truncate">
-                            {att.original_file_name}
-                          </p>
-                          <p className="text-[10px] text-stone-500">
-                            {Math.max(1, Math.round((att.file_size || 1024) / 1024))} KB •{" "}
-                            {att.mime_type}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={downloadingId === att.id}
-                          onClick={() => handleDownloadAttachment(selectedReq.id, att)}
-                          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#971A28] px-3 py-1.5 font-bold text-white hover:bg-[#7E1420] cursor-pointer"
-                        >
-                          {downloadingId === att.id ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Download className="w-3.5 h-3.5" />
-                          )}
-                          <span>Download Secure File</span>
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-3 border-t border-stone-200 pt-4">
-                <div>
-                  <label className="block font-bold text-stone-700 mb-1">
-                    Workflow Status Decision *
-                  </label>
-                  <select
-                    value={nextStatus}
-                    onChange={(e) => setNextStatus(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 bg-white font-bold"
-                  >
-                    {REQUEST_STATUSES.map((st) => (
-                      <option key={st} value={st}>
-                        {st.replace(/_/g, " ")}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-stone-700 mb-1">
-                    Officer Verification Remarks (Visible on Citizen Tracker)
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={officerRemarks}
-                    onChange={(e) => setOfficerRemarks(e.target.value)}
-                    placeholder="Provide clear instructions (e.g. pickup desk window or missing document note)..."
-                    className="w-full p-3 rounded-xl border border-stone-300"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2.5 pt-2 border-t border-stone-100">
-                <button
-                  type="button"
-                  onClick={() => setSelectedReq(null)}
-                  className="px-4 py-2 rounded-xl bg-stone-100 text-stone-700 font-bold cursor-pointer"
-                >
-                  Close
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingDecision}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer"
-                >
-                  {savingDecision ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                  )}
-                  <span>Save Workflow Update</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Inspect & Respond to Appointment Modal */}
-      {selectedApt && (
-        <div
-          onClick={() => setSelectedApt(null)}
-          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden my-6"
-          >
-            <div className="bg-[#181B20] text-white px-6 py-4 flex items-center justify-between">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-amber-400">
-                    {selectedApt.confirmation_code}
-                  </span>
-                  {selectedApt.service_request_code && (
-                    <span className="font-mono text-[11px] text-stone-300">
-                      • Linked E-Service: {selectedApt.service_request_code}
-                    </span>
-                  )}
-                </div>
-                <h3 className="text-base font-extrabold mt-0.5">
-                  {selectedApt.purpose || selectedApt.service_title || "Office Visit Appointment"}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedApt(null)}
-                className="text-stone-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-6 max-h-[82vh] overflow-y-auto space-y-5 text-xs">
-              {aptModalError && (
-                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 font-bold flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{aptModalError}</span>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-[#FAF8F5] border border-stone-200 p-4">
-                <div>
-                  <span className="text-stone-400 font-semibold block">Citizen Visitor</span>
-                  <span className="font-bold text-stone-900">{selectedApt.citizen_name}</span>
-                </div>
-                <div>
-                  <span className="text-stone-400 font-semibold block">Phone / Email</span>
-                  <span className="font-bold text-stone-900">
-                    {selectedApt.citizen_phone}
-                    {selectedApt.citizen_email ? ` • ${selectedApt.citizen_email}` : ""}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-stone-400 font-semibold block">Woreda / ID Number</span>
-                  <span className="font-bold text-stone-900">
-                    {selectedApt.woreda_name || "Zone Headquarters"}
-                    {selectedApt.national_or_kebele_id
-                      ? ` • ${selectedApt.national_or_kebele_id}`
-                      : ""}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-stone-400 font-semibold block">Scheduled Date &amp; Slot</span>
-                  <span className="font-bold text-emerald-800">
-                    {String(selectedApt.appointment_date).slice(0, 10)} • {selectedApt.time_slot}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-stone-400 font-semibold block">Responsible Desk</span>
-                  <span className="font-bold text-stone-900">{selectedApt.office_name}</span>
-                </div>
-                <div>
-                  <span className="text-stone-400 font-semibold block">Related Service / Handler</span>
-                  <span className="font-bold text-stone-900">
-                    {selectedApt.service_title || "General Office Visit"}
-                    {selectedApt.handled_by_name ? ` • Handled by ${selectedApt.handled_by_name}` : ""}
-                  </span>
-                </div>
-              </div>
-
-              {selectedApt.citizen_notes && (
-                <div className="rounded-2xl border border-stone-200 p-4 bg-white">
-                  <span className="font-bold text-stone-700 block mb-1">
-                    Citizen Visit Details &amp; Questions
-                  </span>
-                  <p className="text-stone-700 leading-relaxed whitespace-pre-line">
-                    {selectedApt.citizen_notes}
-                  </p>
-                </div>
-              )}
-
-              {/* Appointment Response Thread (Matches Citizen Feedback Flow) */}
-              <div className="rounded-2xl border border-stone-200 bg-[#FAF8F5] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-stone-600">
-                    Official Appointment Responses ({Array.isArray(selectedApt.responses) ? selectedApt.responses.length : 0})
-                  </p>
-                  {selectedApt.responded_at && (
-                    <span className="text-[10px] text-stone-500">
-                      First responded {new Date(selectedApt.responded_at).toLocaleString()}
-                    </span>
-                  )}
-                </div>
-
-                {Array.isArray(selectedApt.responses) && selectedApt.responses.length > 0 ? (
-                  <div className="space-y-2">
-                    {selectedApt.responses.map((r) => (
-                      <div
-                        key={r.id}
-                        className={`rounded-xl border bg-white p-3 text-xs space-y-1 ${
-                          r.is_public ? "border-emerald-200" : "border-amber-200"
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                          <span
-                            className={`font-bold inline-flex items-center gap-1 ${
-                              r.is_public ? "text-emerald-800" : "text-amber-800"
-                            }`}
-                          >
-                            <CheckCircle2 className="w-3 h-3" />
-                            {r.responder_name || "Official"} ({r.responder_role})
-                            <span
-                              className={`ml-1 rounded px-1.5 py-0.5 text-[9px] uppercase ${
-                                r.is_public
-                                  ? "bg-emerald-50 text-emerald-700"
-                                  : "bg-amber-50 text-amber-800"
-                              }`}
-                            >
-                              {r.is_public ? "Public" : "Internal"}
-                            </span>
-                          </span>
-                          <span className="text-stone-400">
-                            {new Date(r.created_at).toLocaleString()}
-                          </span>
-                        </div>
-                        <p className="text-stone-700 whitespace-pre-line">{r.response_text}</p>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-stone-500 italic">
-                    No written response has been sent yet. Write instructions (e.g., office room/counter, required originals, or reschedule guidance) below so the citizen sees it on /track.
-                  </p>
-                )}
-
-                <div className="space-y-2 pt-2 border-t border-stone-200/80">
-                  <textarea
-                    rows={3}
-                    value={aptReplyText}
-                    onChange={(e) => setAptReplyText(e.target.value)}
-                    placeholder={
-                      aptReplyPublic
-                        ? "Write an official public reply for the citizen (room number, officer desk, documents to bring, or instructions shown on /track)..."
-                        : "Write an internal private staff note..."
-                    }
-                    className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-xs focus:border-[#971A28] focus:outline-none"
-                  />
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        value={aptReplyPublic ? "PUBLIC" : "PRIVATE"}
-                        onChange={(e) => setAptReplyPublic(e.target.value === "PUBLIC")}
-                        aria-label="Appointment reply visibility"
-                        className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-[11px] font-bold text-stone-700 cursor-pointer"
-                      >
-                        <option value="PUBLIC">Public Reply (/track)</option>
-                        <option value="PRIVATE">Internal Note (Private)</option>
-                      </select>
-                      <select
-                        value={aptNextStatus}
-                        onChange={(e) => setAptNextStatus(e.target.value)}
-                        aria-label="Status on reply"
-                        className="rounded-xl border border-stone-300 bg-white px-2.5 py-2 text-[11px] font-bold text-stone-700 cursor-pointer"
-                      >
-                        {APPOINTMENT_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            Status: {st.replace(/_/g, " ")}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={sendingAptReply || !aptReplyText.trim()}
-                      onClick={handlePostAppointmentReply}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#971A28] hover:bg-[#7E1420] disabled:opacity-50 px-4 py-2 text-xs font-bold text-white cursor-pointer shrink-0"
-                    >
-                      {sendingAptReply ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Send className="w-3.5 h-3.5" />
-                      )}
-                      <span>Post Reply</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Direct Status & Summary Remark Form */}
-              <form
-                onSubmit={handleSaveAppointmentStatus}
-                className="space-y-3 border-t border-stone-200 pt-4"
-              >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-bold text-stone-700 mb-1">
-                      Visit Lifecycle Status
-                    </label>
-                    <select
-                      value={aptNextStatus}
-                      onChange={(e) => setAptNextStatus(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300 bg-white font-bold"
-                    >
-                      {APPOINTMENT_STATUSES.map((st) => (
-                        <option key={st} value={st}>
-                          {st.replace(/_/g, " ")}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-bold text-stone-700 mb-1">
-                      Summary Officer Notice (Shown on /track)
-                    </label>
-                    <input
-                      type="text"
-                      value={aptOfficerNotes}
-                      onChange={(e) => setAptOfficerNotes(e.target.value)}
-                      placeholder="e.g. Ground Floor Room 04 — bring original license"
-                      className="w-full px-3.5 py-2 rounded-xl border border-stone-300"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-2.5 pt-2 border-t border-stone-100">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedApt(null)}
-                    className="px-4 py-2 rounded-xl bg-stone-100 text-stone-700 font-bold cursor-pointer"
-                  >
-                    Close
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingAptStatus}
-                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer"
-                  >
-                    {savingAptStatus ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                    )}
-                    <span>Save Status Update</span>
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
+      <AssignVisitModal
+        assignVisitOpen={assignVisitOpen}
+        setAssignVisitOpen={setAssignVisitOpen}
+        handleAssignVisit={handleAssignVisit}
+        assignError={assignError}
+        isDepartmentScoped={isDepartmentScoped}
+        assignForm={assignForm}
+        setAssignForm={setAssignForm}
+        offices={offices}
+        loadingAssignSlots={loadingAssignSlots}
+        assignBlockedReason={assignBlockedReason}
+        assignSlots={assignSlots}
+        assigningVisit={assigningVisit}
+      />
     </div>
   );
 }

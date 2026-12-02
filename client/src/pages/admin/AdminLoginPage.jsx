@@ -44,7 +44,9 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
 
   // Forgot password state
   const [recoveryEmail, setRecoveryEmail] = useState("");
+  const [recoveryNote, setRecoveryNote] = useState("");
   const [recoverySent, setRecoverySent] = useState(false);
+  const [recoveryResponseMsg, setRecoveryResponseMsg] = useState("");
   const [recoveryLoading, setRecoveryLoading] = useState(false);
 
   const handleBackToPublic = () => {
@@ -86,18 +88,35 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
     e.preventDefault();
     setError("");
 
-    if (!recoveryEmail.trim()) {
-      setError("Please enter your registered official email address.");
+    const identifierTrimmed = recoveryEmail.trim();
+    if (!identifierTrimmed || identifierTrimmed.length < 3) {
+      setError("Please enter your official email address or username.");
+      return;
+    }
+    if (
+      identifierTrimmed.includes("@") &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifierTrimmed)
+    ) {
+      setError("Please enter a valid official email address.");
       return;
     }
 
     setRecoveryLoading(true);
     try {
-      // Simulate or trigger password reset instruction request
-      await new Promise((resolve) => setTimeout(resolve, 800));
+      const res = await portalApi.forgotPassword({
+        email: identifierTrimmed,
+        note: recoveryNote.trim(),
+      });
+      setRecoveryResponseMsg(
+        res.data?.message ||
+          "Password reset ticket queued for the ICT Super Administrator desk.",
+      );
       setRecoverySent(true);
     } catch (err) {
-      setError("Unable to process password reset request at this time.");
+      setError(
+        err.response?.data?.message ||
+          "Unable to process password reset request at this time.",
+      );
     } finally {
       setRecoveryLoading(false);
     }
@@ -288,12 +307,12 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
               </button>
 
               <h1 className="text-xl font-medium text-stone-900 tracking-tight">
-                Reset Administrator Password
+                Request Password Reset
               </h1>
               <p className="text-xs text-[#525B65] mt-1.5 leading-relaxed font-normal">
-                Enter your registered official email address. Security
-                verification instructions will be logged for ICT Directorate
-                assistance.
+                Enter your official email or username to send a reset ticket to
+                the ICT Super Administrator desk (no automated email is sent;
+                ICT staff will issue a temporary password).
               </p>
 
               {error && (
@@ -309,12 +328,18 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
                     <CheckCircle2 className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                     <div>
                       <p className="font-medium text-stone-900">
-                        Recovery Request Logged
+                        Reset Request Sent to ICT Admin Desk
                       </p>
                       <p className="mt-1 text-[#525B65] leading-relaxed">
-                        If <span className="font-medium text-stone-900">{recoveryEmail}</span>{" "}
-                        matches an active administrator account, a password reset
-                        ticket has been forwarded to the Zone ICT Super Admin.
+                        {recoveryResponseMsg ||
+                          `If ${recoveryEmail} matches an active account, a reset request is now waiting in the ICT Super Administrator's Password Resets queue. Contact ICT Directorate if urgent, then sign in with your temporary password and change it in your profile menu.`}
+                      </p>
+                      <p className="mt-1.5 text-[11px] text-amber-800">
+                        ICT Super Admin locked out? Run{" "}
+                        <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">
+                          npm run reset-superadmin
+                        </code>{" "}
+                        on the server.
                       </p>
                     </div>
                   </div>
@@ -322,6 +347,7 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
                     type="button"
                     onClick={() => {
                       setRecoverySent(false);
+                      setRecoveryNote("");
                       setView("LOGIN");
                     }}
                     className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#181B20] to-[#3B2025] text-white text-xs font-medium hover:brightness-110 transition cursor-pointer"
@@ -333,19 +359,32 @@ export default function AdminLoginPage({ onLoginSuccess, onBackToPublic }) {
                 <form onSubmit={handleForgotSubmit} className="mt-6 space-y-4">
                   <div>
                     <label className="block text-xs font-medium text-stone-700 uppercase tracking-wider mb-1.5">
-                      Registered Official Email
+                      Official Email or Username
                     </label>
                     <div className="relative">
                       <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
-                        type="email"
+                        type="text"
                         required
                         value={recoveryEmail}
                         onChange={(e) => setRecoveryEmail(e.target.value)}
-                        placeholder="your.name@hadiyazone.gov.et"
+                        placeholder="name@hadiyazone.gov.et or username"
                         className="w-full pl-10 pr-4 py-2.5 text-sm bg-white border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#971A28]/35 focus:border-[#971A28] text-stone-900 font-normal transition"
                       />
                     </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-stone-700 uppercase tracking-wider mb-1.5">
+                      Reason / Verification Note (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={recoveryNote}
+                      onChange={(e) => setRecoveryNote(e.target.value)}
+                      placeholder="Department office or verification details..."
+                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-stone-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#971A28]/35 focus:border-[#971A28] text-stone-900 font-normal transition"
+                    />
                   </div>
 
                   <button
