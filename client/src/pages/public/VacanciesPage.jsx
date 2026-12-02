@@ -3,7 +3,6 @@ import React, { useEffect, useMemo, useState, useRef } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   Briefcase,
-  Search,
   MapPin,
   Building2,
   Clock,
@@ -33,17 +32,10 @@ import {
   StaggerItem,
 } from "../../components/common/MotionPrimitives";
 import QrConfirmationSlip from "../../components/common/QrConfirmationSlip";
+import DualDateBadge from "../../components/common/DualDateBadge";
 import { portalService } from "../../services/portalService";
 import { useLanguage } from "../../context/LanguageContext";
 import { saveRecentTicket } from "../../utils/recentTickets";
-
-const EMPLOYMENT_TYPES = [
-  { id: "ALL", label: "All Types" },
-  { id: "FULL_TIME", label: "Full-Time" },
-  { id: "CONTRACT", label: "Contract" },
-  { id: "TEMPORARY", label: "Temporary" },
-  { id: "INTERNSHIP", label: "Fellowship / Internship" },
-];
 
 const EMP_BADGE = {
   FULL_TIME: "bg-emerald-50 text-emerald-800 border-emerald-200",
@@ -89,19 +81,19 @@ const INITIAL_APP_FORM = {
   applicantName: "",
   applicantEmail: "",
   applicantPhone: "",
-  gender: "PREFER_NOT_TO_SAY",
+  gender: "",
   woredaId: "",
   nationalOrKebeleId: "",
+  faydaFin: "",
   educationLevel: "Bachelor's Degree (BSc / BA)",
   fieldOfStudy: "",
   institutionName: "",
-  graduationYear: "2024",
+  graduationYear: "",
   gpa: "",
-  yearsExperience: "2",
+  yearsExperience: "0",
   currentEmployer: "",
   currentRole: "",
   coverLetter: "",
-  portfolioOrLinkedin: "",
   acceptedDeclaration: false,
 };
 
@@ -112,17 +104,12 @@ export default function VacanciesPage() {
   const deepLinkJob = routeSlug || searchParams.get("job") || "";
 
   const [vacancies, setVacancies] = useState([]);
-  const [offices, setOffices] = useState([]);
   const [woredas, setWoredas] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [copiedId, setCopiedId] = useState("");
 
-  // Filters
-  const [searchQuery, setSearchQuery] = useState("");
-  const [empFilter, setEmpFilter] = useState("ALL");
-  const [deptFilter, setDeptFilter] = useState("ALL");
-  const [woredaFilter, setWoredaFilter] = useState("ALL");
+  // Optional Closed Vacancies Toggle
   const [includeClosed, setIncludeClosed] = useState(false);
 
   // Detail & Online Application Modal State
@@ -143,12 +130,11 @@ export default function VacanciesPage() {
     setLoading(true);
     setError("");
     try {
-      const [vacData, offData, worData] = await Promise.allSettled([
+      const [vacData, worData] = await Promise.allSettled([
         portalService.getVacancies({
           lang,
           includeClosed: closedFlag ? "true" : "false",
         }),
-        portalService.getOffices(),
         portalService.getWoredas(),
       ]);
       const vacList =
@@ -156,9 +142,6 @@ export default function VacanciesPage() {
           ? vacData.value
           : [];
       setVacancies(vacList);
-      if (offData.status === "fulfilled" && Array.isArray(offData.value)) {
-        setOffices(offData.value);
-      }
       if (worData.status === "fulfilled" && Array.isArray(worData.value)) {
         setWoredas(worData.value);
       }
@@ -182,25 +165,6 @@ export default function VacanciesPage() {
   useEffect(() => {
     loadVacancies(apiLang, includeClosed);
   }, [apiLang, includeClosed]);
-
-  const filteredVacancies = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return vacancies.filter((v) => {
-      if (empFilter !== "ALL" && v.employment_type !== empFilter) return false;
-      if (deptFilter !== "ALL" && String(v.department_id) !== deptFilter) return false;
-      if (woredaFilter !== "ALL" && String(v.woreda_id || "") !== woredaFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        String(v.title || "").toLowerCase().includes(q) ||
-        String(v.vacancy_code || "").toLowerCase().includes(q) ||
-        String(v.department_name || "").toLowerCase().includes(q) ||
-        String(v.required_skills || "").toLowerCase().includes(q) ||
-        String(v.summary || "").toLowerCase().includes(q)
-      );
-    });
-  }, [vacancies, searchQuery, empFilter, deptFilter, woredaFilter]);
 
   const openPositionsTotal = useMemo(
     () =>
@@ -237,8 +201,13 @@ export default function VacanciesPage() {
   const validateStepAndAdvance = (next) => {
     setModalError("");
     if (applyStep === 1 && next > 1) {
-      if (!form.applicantName.trim() || !form.applicantEmail.trim() || !form.applicantPhone.trim()) {
-        setModalError("Please fill in your full name, email address, and mobile phone number.");
+      if (
+        !form.applicantName.trim() ||
+        !form.applicantEmail.trim() ||
+        !form.applicantPhone.trim() ||
+        !form.gender
+      ) {
+        setModalError("Please fill in your full name, email address, mobile phone, and gender.");
         return;
       }
       if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(form.applicantEmail.trim())) {
@@ -257,7 +226,7 @@ export default function VacanciesPage() {
 
   const handleApplicationSubmit = async (e) => {
     e.preventDefault();
-    if (!applyVacancy) return;
+    if (!applyVacancy || applyStep < 3) return;
     setModalError("");
 
     if (!cvFile) {
@@ -277,6 +246,14 @@ export default function VacanciesPage() {
     fd.append("gender", form.gender);
     if (form.woredaId) fd.append("woredaId", form.woredaId);
     if (form.nationalOrKebeleId.trim()) fd.append("nationalOrKebeleId", form.nationalOrKebeleId.trim());
+    if (form.faydaFin.trim()) {
+      const cleanedFin = form.faydaFin.replace(/[\s-]+/g, "");
+      if (!/^[0-9]{12,16}$/.test(cleanedFin)) {
+        setModalError("Fayda FIN must be 12 to 16 digits if provided.");
+        return;
+      }
+      fd.append("faydaFin", cleanedFin);
+    }
     fd.append("educationLevel", form.educationLevel.trim());
     fd.append("fieldOfStudy", form.fieldOfStudy.trim());
     if (form.institutionName.trim()) fd.append("institutionName", form.institutionName.trim());
@@ -286,7 +263,6 @@ export default function VacanciesPage() {
     if (form.currentEmployer.trim()) fd.append("currentEmployer", form.currentEmployer.trim());
     if (form.currentRole.trim()) fd.append("currentRole", form.currentRole.trim());
     fd.append("coverLetter", form.coverLetter.trim());
-    if (form.portfolioOrLinkedin.trim()) fd.append("portfolioOrLinkedin", form.portfolioOrLinkedin.trim());
     fd.append("cv", cvFile);
     if (credentialsFile) fd.append("credentials", credentialsFile);
 
@@ -331,7 +307,7 @@ export default function VacanciesPage() {
             "vacanciesHeroSub",
             "Explore official civil service openings, engineering roles, and graduate fellowships across Hadiya Zone Administration and apply 100% online.",
           )}
-          backgroundImage="/images/hosaena-hero-plaza.jpg"
+          backgroundImage="/images/hosaena-hero-plaza.webp"
         />
 
         <section className="mx-auto max-w-[1240px] px-4 py-10 sm:px-6 space-y-8">
@@ -397,84 +373,21 @@ export default function VacanciesPage() {
             </Link>
           </div>
 
-          {/* Search & Multi-Facet Filter Bar */}
-          <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-              <div className="relative lg:col-span-5">
-                <Search
-                  size={17}
-                  className="absolute left-4 top-1/2 -translate-y-1/2 text-stone-400"
-                />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search role title, HZ-VAC code, skills, or department..."
-                  className="w-full rounded-2xl border border-stone-200 bg-[#FAF8F5] py-3 pl-11 pr-4 text-sm text-[#141517] focus:border-[#971A28] focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <select
-                value={deptFilter}
-                onChange={(e) => setDeptFilter(e.target.value)}
-                aria-label="Filter by department"
-                className="lg:col-span-3 rounded-2xl border border-stone-200 bg-[#FAF8F5] px-4 py-3 text-sm font-medium text-[#141517] focus:border-[#971A28] focus:bg-white focus:outline-none"
-              >
-                <option value="ALL">All Sector Departments</option>
-                {offices.map((o) => (
-                  <option key={o.id} value={String(o.id)}>
-                    {o.office_name}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={woredaFilter}
-                onChange={(e) => setWoredaFilter(e.target.value)}
-                aria-label="Filter by woreda"
-                className="lg:col-span-2 rounded-2xl border border-stone-200 bg-[#FAF8F5] px-4 py-3 text-sm font-medium text-[#141517] focus:border-[#971A28] focus:bg-white focus:outline-none"
-              >
-                <option value="ALL">All Locations</option>
-                {woredas.map((w) => (
-                  <option key={w.id} value={String(w.id)}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-
-              <label className="lg:col-span-2 flex items-center justify-center gap-2 rounded-2xl border border-stone-200 bg-stone-50 px-3 py-3 text-xs font-bold text-stone-700 cursor-pointer hover:bg-stone-100">
-                <input
-                  type="checkbox"
-                  checked={includeClosed}
-                  onChange={(e) => setIncludeClosed(e.target.checked)}
-                  className="h-4 w-4 accent-[#971A28]"
-                />
-                <span>Show Closed</span>
-              </label>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className="flex flex-wrap items-center gap-2">
-                {EMPLOYMENT_TYPES.map((type) => (
-                  <button
-                    key={type.id}
-                    type="button"
-                    onClick={() => setEmpFilter(type.id)}
-                    className={`rounded-full px-4 py-1.5 text-xs font-bold transition cursor-pointer ${
-                      empFilter === type.id
-                        ? "bg-[#181B20] text-[#E5A124]"
-                        : "bg-stone-100 text-stone-700 hover:bg-stone-200"
-                    }`}
-                  >
-                    {type.label}
-                  </button>
-                ))}
-              </div>
-              <span className="text-xs font-semibold text-stone-500">
-                Showing {filteredVacancies.length} career posting
-                {filteredVacancies.length === 1 ? "" : "s"}
-              </span>
-            </div>
+          {/* Clean Header Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-sm font-bold text-stone-700">
+              Showing {vacancies.length} career posting
+              {vacancies.length === 1 ? "" : "s"}
+            </span>
+            <label className="inline-flex items-center gap-2 rounded-2xl border border-stone-200 bg-white px-4 py-2 text-xs font-bold text-stone-700 cursor-pointer hover:bg-stone-50">
+              <input
+                type="checkbox"
+                checked={includeClosed}
+                onChange={(e) => setIncludeClosed(e.target.checked)}
+                className="h-4 w-4 accent-[#971A28]"
+              />
+              <span>Show Closed</span>
+            </label>
           </div>
 
           {error && (
@@ -490,22 +403,22 @@ export default function VacanciesPage() {
                 <div key={n} className="h-72 animate-pulse rounded-3xl bg-stone-200" />
               ))}
             </div>
-          ) : filteredVacancies.length === 0 ? (
+          ) : vacancies.length === 0 ? (
             <div className="rounded-3xl border border-stone-200 bg-white p-12 text-center space-y-3">
               <Briefcase size={34} className="mx-auto text-stone-300" />
               <h3 className="text-lg font-bold text-[#141517]">
-                No matching job vacancies found
+                No open job vacancies right now
               </h3>
               <p className="text-sm text-stone-500 max-w-md mx-auto">
-                Try clearing your search or location filters, or turn on "Show Closed" to inspect recent civil service announcements.
+                Turn on "Show Closed" to inspect recent civil service openings.
               </p>
             </div>
           ) : (
             <StaggerContainer
-              key={`${empFilter}-${deptFilter}-${woredaFilter}-${apiLang}`}
+              key={`${includeClosed}-${apiLang}`}
               className="grid grid-cols-1 gap-6 lg:grid-cols-2"
             >
-              {filteredVacancies.map((vac) => {
+              {vacancies.map((vac) => {
                 const countdown = getDeadlineCountdown(vac.deadline_at);
                 const isOpen = vac.status === "OPEN" && !countdown.expired;
                 const skills = String(vac.required_skills || "")
@@ -538,7 +451,7 @@ export default function VacanciesPage() {
                           >
                             {formatEmploymentType(vac.employment_type)}
                           </span>
-                          {vac.is_featured && (
+                          {Boolean(vac.is_featured) && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
                               <Sparkles size={11} /> Priority Hiring
                             </span>
@@ -629,6 +542,12 @@ export default function VacanciesPage() {
                           ))}
                         </div>
                       )}
+
+                      {vac.deadline_at && (
+                        <div>
+                          <DualDateBadge date={vac.deadline_at} label="Closes" compact />
+                        </div>
+                      )}
                     </div>
 
                     {/* Footer Actions */}
@@ -702,32 +621,32 @@ export default function VacanciesPage() {
               onClick={(e) => e.stopPropagation()}
               className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-2xl"
             >
-              <div className="flex items-start justify-between gap-4 bg-[#181B20] px-6 py-5 text-white">
+              <div className="flex items-start justify-between gap-4 border-b border-stone-200 bg-white px-6 py-4">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-full bg-[#E5A124] px-2.5 py-0.5 font-mono text-[11px] font-black text-[#141517]">
+                    <span className="rounded-full bg-stone-100 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#971A28]">
                       {selectedVacancy.vacancy_code}
                     </span>
-                    <span className="text-xs font-bold text-stone-300">
+                    <span className="text-xs font-semibold text-stone-500">
                       {formatEmploymentType(selectedVacancy.employment_type)}
                     </span>
                     {selectedVacancy.job_grade && (
-                      <span className="text-xs text-amber-300">
+                      <span className="text-xs text-stone-500">
                         • {selectedVacancy.job_grade}
                       </span>
                     )}
                   </div>
-                  <h2 className="mt-2 text-xl font-black text-white sm:text-2xl">
+                  <h2 className="mt-1.5 text-lg font-bold text-stone-900 sm:text-xl">
                     {selectedVacancy.title}
                   </h2>
-                  <p className="mt-1 text-xs text-stone-300">
+                  <p className="mt-0.5 text-xs text-stone-500">
                     {selectedVacancy.department_name} — {selectedVacancy.workplace_location}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedVacancy(null)}
-                  className="rounded-xl p-1.5 text-stone-400 hover:bg-white/10 hover:text-white cursor-pointer"
+                  className="rounded-xl p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
                   aria-label="Close job details"
                 >
                   <X size={20} />
@@ -757,9 +676,9 @@ export default function VacanciesPage() {
                     <span className="block font-bold uppercase text-stone-400">
                       Closing Deadline
                     </span>
-                    <span className="font-bold text-[#971A28]">
-                      {new Date(selectedVacancy.deadline_at).toLocaleDateString()}
-                    </span>
+                    <div className="mt-0.5">
+                      <DualDateBadge date={selectedVacancy.deadline_at} compact />
+                    </div>
                   </div>
                 </div>
 
@@ -842,13 +761,13 @@ export default function VacanciesPage() {
               className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-2xl"
             >
               {/* Modal Top Bar */}
-              <div className="bg-[#181B20] px-6 py-5 text-white">
+              <div className="border-b border-stone-200 bg-white px-6 py-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#E5A124]">
-                      Online Civil Service Application • {applyVacancy.vacancy_code}
+                    <span className="font-mono text-[11px] font-bold text-[#971A28]">
+                      {applyVacancy.vacancy_code}
                     </span>
-                    <h2 className="mt-1 text-lg font-extrabold text-white">
+                    <h2 className="mt-0.5 text-lg font-bold text-stone-900">
                       {applyVacancy.title}
                     </h2>
                   </div>
@@ -856,36 +775,10 @@ export default function VacanciesPage() {
                     type="button"
                     disabled={submitting}
                     onClick={() => setApplyVacancy(null)}
-                    className="rounded-xl p-1.5 text-stone-400 hover:bg-white/10 hover:text-white cursor-pointer"
+                    className="rounded-xl p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
                   >
                     <X size={20} />
                   </button>
-                </div>
-
-                {/* 3-Step Indicator */}
-                <div className="mt-4 grid grid-cols-3 gap-2 text-[11px] font-bold">
-                  {[
-                    { num: 1, label: "1. Personal Info" },
-                    { num: 2, label: "2. Education & Exp" },
-                    { num: 3, label: "3. CV & Submit" },
-                  ].map((s) => (
-                    <button
-                      key={s.num}
-                      type="button"
-                      onClick={() => {
-                        if (s.num < applyStep) setApplyStep(s.num);
-                      }}
-                      className={`rounded-xl py-2 px-2 text-center transition ${
-                        applyStep === s.num
-                          ? "bg-[#971A28] text-white"
-                          : applyStep > s.num
-                            ? "bg-emerald-500/20 text-emerald-300 cursor-pointer"
-                            : "bg-white/5 text-stone-400"
-                      }`}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
                 </div>
               </div>
 
@@ -944,15 +837,16 @@ export default function VacanciesPage() {
 
                       <div>
                         <label className="block text-xs font-bold text-stone-700 mb-1">
-                          Gender
+                          Gender <span className="text-[#971A28]">*</span>
                         </label>
                         <select
+                          required
                           value={form.gender}
                           onChange={(e) => setForm({ ...form, gender: e.target.value })}
-                          className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
+                          className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
                         >
-                          <option value="PREFER_NOT_TO_SAY">Prefer not to say</option>
-                          <option value="FEMALE">Female (Affirmative Action Eligible)</option>
+                          <option value="">Select Gender</option>
+                          <option value="FEMALE">Female</option>
                           <option value="MALE">Male</option>
                         </select>
                       </div>
@@ -975,9 +869,9 @@ export default function VacanciesPage() {
                         </select>
                       </div>
 
-                      <div className="sm:col-span-2">
+                      <div>
                         <label className="block text-xs font-bold text-stone-700 mb-1">
-                          National Fayda ID / Kebele ID Number (Optional)
+                          Kebele / Resident ID (Optional)
                         </label>
                         <input
                           type="text"
@@ -985,8 +879,23 @@ export default function VacanciesPage() {
                           onChange={(e) =>
                             setForm({ ...form, nationalOrKebeleId: e.target.value })
                           }
-                          placeholder="e.g., FIN-4821-..."
+                          placeholder="e.g., Kebele ID No."
                           className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-stone-700 mb-1">
+                          Fayda Digital ID / FIN (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={form.faydaFin}
+                          onChange={(e) =>
+                            setForm({ ...form, faydaFin: e.target.value })
+                          }
+                          placeholder="12-16 digit Ethiopian Fayda FIN"
+                          className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 font-mono text-sm focus:border-[#971A28] focus:outline-none"
                         />
                       </div>
                     </div>
@@ -1003,12 +912,14 @@ export default function VacanciesPage() {
                           onChange={(e) =>
                             setForm({ ...form, educationLevel: e.target.value })
                           }
-                          className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
+                          className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
                         >
                           <option>PhD / Doctorate</option>
                           <option>Master&apos;s Degree (MSc / MA)</option>
                           <option>Bachelor&apos;s Degree (BSc / BA)</option>
                           <option>TVET Level IV / Diploma</option>
+                          <option>TVET Level I–III / Certificate</option>
+                          <option>Secondary / Grade 10–12</option>
                         </select>
                       </div>
 
@@ -1050,6 +961,7 @@ export default function VacanciesPage() {
                             type="number"
                             min="1975"
                             max="2030"
+                            placeholder="e.g., 2024"
                             value={form.graduationYear}
                             onChange={(e) =>
                               setForm({ ...form, graduationYear: e.target.value })
@@ -1090,7 +1002,7 @@ export default function VacanciesPage() {
 
                       <div>
                         <label className="block text-xs font-bold text-stone-700 mb-1">
-                          Current / Latest Role &amp; Organization
+                          Current / Latest Organization (Optional)
                         </label>
                         <input
                           type="text"
@@ -1098,37 +1010,36 @@ export default function VacanciesPage() {
                           onChange={(e) =>
                             setForm({ ...form, currentEmployer: e.target.value })
                           }
-                          placeholder="e.g., Roads Authority — Site Engineer"
+                          placeholder="e.g., Hadiya Zone Roads Authority"
                           className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
                         />
                       </div>
 
                       <div className="sm:col-span-2">
                         <label className="block text-xs font-bold text-stone-700 mb-1">
-                          Cover Letter / Statement of Suitability{" "}
-                          <span className="text-[#971A28]">*</span>
+                          Current / Latest Job Title (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={form.currentRole}
+                          onChange={(e) =>
+                            setForm({ ...form, currentRole: e.target.value })
+                          }
+                          placeholder="e.g., Civil Engineer / Administrative Officer"
+                          className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-bold text-stone-700 mb-1">
+                          Statement of Suitability <span className="text-[#971A28]">*</span>
                         </label>
                         <textarea
                           rows={4}
                           required
                           value={form.coverLetter}
                           onChange={(e) => setForm({ ...form, coverLetter: e.target.value })}
-                          placeholder="Summarize why your education, field achievements, and public service ethics fit this Hadiya Zone role (min. 20 characters)..."
-                          className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
-                        />
-                      </div>
-
-                      <div className="sm:col-span-2">
-                        <label className="block text-xs font-bold text-stone-700 mb-1">
-                          LinkedIn / Portfolio URL (Optional)
-                        </label>
-                        <input
-                          type="url"
-                          value={form.portfolioOrLinkedin}
-                          onChange={(e) =>
-                            setForm({ ...form, portfolioOrLinkedin: e.target.value })
-                          }
-                          placeholder="https://linkedin.com/in/..."
+                          placeholder="Summarize your relevant qualifications and work experience (min. 20 characters)..."
                           className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
                         />
                       </div>
@@ -1139,16 +1050,18 @@ export default function VacanciesPage() {
                     <div className="space-y-4">
                       {/* Applicant Review Summary */}
                       <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 text-xs space-y-1.5">
-                        <p className="font-extrabold uppercase tracking-wider text-stone-500">
-                          Applicant Profile Summary
+                        <p className="font-bold uppercase tracking-wider text-stone-500">
+                          Applicant Summary
                         </p>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-stone-700">
                           <span><strong>Name:</strong> {form.applicantName}</span>
+                          <span><strong>Gender:</strong> {form.gender === "FEMALE" ? "Female" : "Male"}</span>
                           <span><strong>Phone:</strong> {form.applicantPhone}</span>
                           <span><strong>Email:</strong> {form.applicantEmail}</span>
                           <span>
                             <strong>Qualification:</strong> {form.educationLevel} ({form.fieldOfStudy})
                           </span>
+                          <span><strong>Experience:</strong> {form.yearsExperience || 0} years</span>
                         </div>
                       </div>
 
@@ -1289,6 +1202,7 @@ export default function VacanciesPage() {
 
                   {applyStep < 3 ? (
                     <button
+                      key="vac-continue"
                       type="button"
                       onClick={() => validateStepAndAdvance(applyStep + 1)}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#181B20] px-5 py-2.5 text-xs font-bold text-[#E5A124] hover:bg-black cursor-pointer"
@@ -1298,6 +1212,7 @@ export default function VacanciesPage() {
                     </button>
                   ) : (
                     <button
+                      key="vac-submit"
                       type="submit"
                       disabled={submitting}
                       className="inline-flex items-center gap-2 rounded-xl bg-[#971A28] px-6 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#7E1420] disabled:opacity-60 cursor-pointer"

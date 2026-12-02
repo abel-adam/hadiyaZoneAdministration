@@ -3,7 +3,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   Gavel,
-  Search,
   Building2,
   MapPin,
   CalendarClock,
@@ -13,7 +12,6 @@ import {
   Award,
   FileText,
   Upload,
-  CheckCircle2,
   AlertCircle,
   Loader2,
   X,
@@ -23,6 +21,8 @@ import {
   FileCheck2,
   Share2,
   Check,
+  Phone,
+  Mail,
 } from "lucide-react";
 import PageHero from "../../components/common/PageHero";
 import {
@@ -31,16 +31,12 @@ import {
   StaggerItem,
 } from "../../components/common/MotionPrimitives";
 import QrConfirmationSlip from "../../components/common/QrConfirmationSlip";
+import DualDateBadge from "../../components/common/DualDateBadge";
+import TenderClarificationPanel from "../../features/procurement/TenderClarificationPanel";
+import TenderAwardsView from "../../features/procurement/TenderAwardsView";
 import { portalService, getUploadsUrl } from "../../services/portalService";
 import { useLanguage } from "../../context/LanguageContext";
 import { saveRecentTicket } from "../../utils/recentTickets";
-
-const AWARD_FILTERS = [
-  { id: "ALL", label: "All Tenders" },
-  { id: "OPEN", label: "Open for Bidding" },
-  { id: "EVALUATING", label: "Under Evaluation" },
-  { id: "AWARDED", label: "Awarded" },
-];
 
 const VENDOR_CATEGORIES = [
   { value: "WORKS_CONSTRUCTION", label: "Civil Works & Construction" },
@@ -51,7 +47,7 @@ const VENDOR_CATEGORIES = [
 
 const STATUS_BADGE = {
   OPEN: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  EVALUATING: "bg-amber-50 text-amber-800 border-amber-200",
+  UNDER_EVALUATION: "bg-amber-50 text-amber-800 border-amber-200",
   AWARDED: "bg-indigo-50 text-indigo-800 border-indigo-200",
   CANCELLED: "bg-rose-50 text-rose-800 border-rose-200",
 };
@@ -71,6 +67,10 @@ const INITIAL_BID_FORM = {
   companyName: "",
   tinNumber: "",
   tradeLicenseNo: "",
+  tradeLicenseExpiry: "",
+  taxClearanceRef: "",
+  taxClearanceExpiry: "",
+  faydaFin: "",
   vendorCategory: "WORKS_CONSTRUCTION",
   contactPerson: "",
   contactEmail: "",
@@ -89,18 +89,15 @@ export default function ProcurementPage() {
   const deepLinkBid = searchParams.get("bid") || "";
 
   const [tenders, setTenders] = useState([]);
-  const [offices, setOffices] = useState([]);
   const [woredas, setWoredas] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Filters
-  const [searchQuery, setSearchQuery] = useState("");
-  const [awardFilter, setAwardFilter] = useState("ALL");
-  const [deptFilter, setDeptFilter] = useState("ALL");
+  // Optional Closed Tenders Toggle
   const [includeClosed, setIncludeClosed] = useState(false);
 
-  // Detail & Online Bid Wizard State
+  // View toggle & Bid Wizard State
+  const [activeView, setActiveView] = useState("TENDERS");
   const [selectedTender, setSelectedTender] = useState(null);
   const [bidTender, setBidTender] = useState(null);
   const [bidStep, setBidStep] = useState(1);
@@ -115,16 +112,25 @@ export default function ProcurementPage() {
   const techInputRef = useRef(null);
   const finInputRef = useRef(null);
 
+  const openTenderDetails = async (tender) => {
+    setSelectedTender(tender);
+    try {
+      const full = await portalService.getTenderBySlug(tender.id, apiLang);
+      if (full) setSelectedTender(full);
+    } catch {
+      // Keep summary card data if full detail fetch fails
+    }
+  };
+
   const loadTenders = async (lang, closedFlag) => {
     setLoading(true);
     setError("");
     try {
-      const [tenderRes, offRes, worRes] = await Promise.allSettled([
+      const [tenderRes, worRes] = await Promise.allSettled([
         portalService.getTenders({
           lang,
           includeClosed: closedFlag ? "true" : "false",
         }),
-        portalService.getOffices(),
         portalService.getWoredas(),
       ]);
       const list =
@@ -132,9 +138,6 @@ export default function ProcurementPage() {
           ? tenderRes.value
           : [];
       setTenders(list);
-      if (offRes.status === "fulfilled" && Array.isArray(offRes.value)) {
-        setOffices(offRes.value);
-      }
       if (worRes.status === "fulfilled" && Array.isArray(worRes.value)) {
         setWoredas(worRes.value);
       }
@@ -142,14 +145,23 @@ export default function ProcurementPage() {
         setError("Unable to load official procurement tenders right now.");
       }
 
-      if (deepLinkBid && list.length > 0) {
+      if (deepLinkBid) {
         const match = list.find(
           (item) =>
             String(item.slug) === deepLinkBid ||
             String(item.bid_reference) === deepLinkBid ||
             String(item.id) === deepLinkBid,
         );
-        if (match) setSelectedTender(match);
+        if (match) {
+          openTenderDetails(match);
+        } else {
+          portalService
+            .getTenderBySlug(deepLinkBid, lang)
+            .then((full) => {
+              if (full) setSelectedTender(full);
+            })
+            .catch(() => {});
+        }
       }
     } finally {
       setLoading(false);
@@ -160,27 +172,13 @@ export default function ProcurementPage() {
     loadTenders(apiLang, includeClosed);
   }, [apiLang, includeClosed]);
 
-  const filteredTenders = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return tenders.filter((item) => {
-      const statusVal = item.award_status || "OPEN";
-      if (awardFilter !== "ALL" && statusVal !== awardFilter) return false;
-      if (deptFilter !== "ALL" && String(item.department_id) !== deptFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        String(item.title || "").toLowerCase().includes(q) ||
-        String(item.bid_reference || "").toLowerCase().includes(q) ||
-        String(item.procurement_method || "").toLowerCase().includes(q) ||
-        String(item.department_name || "").toLowerCase().includes(q) ||
-        String(item.summary || "").toLowerCase().includes(q)
-      );
-    });
-  }, [tenders, searchQuery, awardFilter, deptFilter]);
-
   const openTendersCount = useMemo(
-    () => tenders.filter((tItem) => !tItem.is_closed && (tItem.award_status || "OPEN") === "OPEN").length,
+    () =>
+      tenders.filter(
+        (tItem) =>
+          !tItem.is_closed &&
+          ["OPEN", "PUBLISHED"].includes(tItem.award_status || "OPEN"),
+      ).length,
     [tenders],
   );
 
@@ -212,18 +210,34 @@ export default function ProcurementPage() {
 
   const validateStepAndAdvance = (next) => {
     setModalError("");
+    const todayIso = new Date().toISOString().slice(0, 10);
     if (bidStep === 1 && next > 1) {
       if (
         !form.companyName.trim() ||
         !form.tinNumber.trim() ||
         !form.tradeLicenseNo.trim() ||
+        !form.tradeLicenseExpiry ||
+        !form.taxClearanceRef.trim() ||
+        !form.taxClearanceExpiry ||
         !form.contactPerson.trim() ||
         !form.contactEmail.trim() ||
         !form.contactPhone.trim()
       ) {
         setModalError(
-          "Company name, TIN number, trade license, contact person, email, and phone are required.",
+          "Company name, TIN, renewed trade license (+ expiry), tax clearance (+ expiry), representative, email, and phone are required.",
         );
+        return;
+      }
+      if (form.tradeLicenseExpiry < todayIso) {
+        setModalError("Your Trade License expiry date is in the past. Only renewed valid licenses may bid.");
+        return;
+      }
+      if (form.taxClearanceExpiry < todayIso) {
+        setModalError("Your Tax Clearance certificate expiry date is in the past.");
+        return;
+      }
+      if (form.faydaFin.trim() && !/^[0-9]{12,16}$/.test(form.faydaFin.replace(/[\s-]+/g, ""))) {
+        setModalError("Authorized signatory Fayda FIN must be 12 to 16 digits if provided.");
         return;
       }
       if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(form.contactEmail.trim())) {
@@ -244,11 +258,15 @@ export default function ProcurementPage() {
 
   const handleBidSubmit = async (e) => {
     e.preventDefault();
-    if (!bidTender) return;
+    if (!bidTender || bidStep < 3) return;
     setModalError("");
 
     if (!technicalFile) {
       setModalError("Please upload your Technical Proposal & Compliance Bundle (PDF or DOCX).");
+      return;
+    }
+    if (!financialFile) {
+      setModalError("Please upload your Sealed Financial Offer / BoQ (PDF or XLSX).");
       return;
     }
     if (!form.acceptedDeclaration) {
@@ -261,6 +279,12 @@ export default function ProcurementPage() {
     fd.append("companyName", form.companyName.trim());
     fd.append("tinNumber", form.tinNumber.trim());
     fd.append("tradeLicenseNo", form.tradeLicenseNo.trim());
+    fd.append("tradeLicenseExpiry", form.tradeLicenseExpiry);
+    fd.append("taxClearanceRef", form.taxClearanceRef.trim());
+    fd.append("taxClearanceExpiry", form.taxClearanceExpiry);
+    if (form.faydaFin.trim()) {
+      fd.append("faydaFin", form.faydaFin.replace(/[\s-]+/g, ""));
+    }
     fd.append("vendorCategory", form.vendorCategory);
     fd.append("contactPerson", form.contactPerson.trim());
     fd.append("contactEmail", form.contactEmail.trim());
@@ -271,7 +295,7 @@ export default function ProcurementPage() {
     if (form.deliveryTimeline.trim()) fd.append("deliveryTimeline", form.deliveryTimeline.trim());
     fd.append("technicalSummary", form.technicalSummary.trim());
     fd.append("technicalProposal", technicalFile);
-    if (financialFile) fd.append("financialDocs", financialFile);
+    fd.append("financialDocs", financialFile);
 
     setSubmitting(true);
     try {
@@ -314,7 +338,7 @@ export default function ProcurementPage() {
             "procurementHeroSub",
             "Browse official Hadiya Zone procurement bids, download tender documents, submit sealed proposals 100% online, and track bid evaluation with QR receipts.",
           )}
-          backgroundImage="/images/hosaena-hero-plaza.jpg"
+          backgroundImage="/images/hosaena-hero-plaza.webp"
         />
 
         <section className="mx-auto max-w-[1240px] px-4 py-10 sm:px-6 space-y-8">
@@ -380,77 +404,51 @@ export default function ProcurementPage() {
             </Link>
           </div>
 
-          {/* Search & Multi-Facet Filter Bar */}
-          <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm space-y-4">
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-              <div className="relative lg:col-span-6">
-                <Search
-                  size={17}
-                  className="absolute left-4 top-1/2 -translate-y-1/2 text-stone-400"
-                />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search tender title, HZ-NCB reference, method, or procuring office..."
-                  className="w-full rounded-2xl border border-stone-200 bg-[#FAF8F5] py-3 pl-11 pr-4 text-sm text-[#141517] focus:border-[#971A28] focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <select
-                value={deptFilter}
-                onChange={(e) => setDeptFilter(e.target.value)}
-                aria-label="Filter by procuring office"
-                className="lg:col-span-4 rounded-2xl border border-stone-200 bg-[#FAF8F5] px-4 py-3 text-sm font-medium text-[#141517] focus:border-[#971A28] focus:bg-white focus:outline-none"
+          {/* View Switcher & Simple Closed Toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveView("TENDERS")}
+                className={`rounded-2xl px-5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                  activeView === "TENDERS"
+                    ? "bg-[#971A28] text-white shadow-xs"
+                    : "border border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
+                }`}
               >
-                <option value="ALL">All Procuring Offices</option>
-                {offices.map((o) => (
-                  <option key={o.id} value={String(o.id)}>
-                    {o.office_name}
-                  </option>
-                ))}
-              </select>
+                Open &amp; Active Tenders ({tenders.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView("AWARDS")}
+                className={`inline-flex items-center gap-1.5 rounded-2xl px-5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
+                  activeView === "AWARDS"
+                    ? "bg-emerald-700 text-white shadow-xs"
+                    : "border border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
+                }`}
+              >
+                <Award size={14} />
+                <span>Published Contract Awards</span>
+              </button>
+            </div>
 
-              <label className="lg:col-span-2 flex items-center justify-center gap-2 rounded-2xl border border-stone-200 bg-stone-50 px-3 py-3 text-xs font-bold text-stone-700 cursor-pointer hover:bg-stone-100">
+            {activeView === "TENDERS" && (
+              <label className="inline-flex items-center gap-2 rounded-2xl border border-stone-200 bg-white px-4 py-2 text-xs font-bold text-stone-700 cursor-pointer hover:bg-stone-50">
                 <input
                   type="checkbox"
                   checked={includeClosed}
                   onChange={(e) => setIncludeClosed(e.target.checked)}
                   className="h-4 w-4 accent-[#971A28]"
                 />
-                <span>Show Closed</span>
+                <span>Show Closed &amp; Past Tenders</span>
               </label>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className="flex flex-wrap items-center gap-2">
-                {AWARD_FILTERS.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => {
-                      setAwardFilter(f.id);
-                      if (f.id === "AWARDED" && !includeClosed) {
-                        setIncludeClosed(true);
-                      }
-                    }}
-                    className={`rounded-full px-4 py-1.5 text-xs font-bold transition cursor-pointer ${
-                      awardFilter === f.id
-                        ? "bg-[#181B20] text-[#E5A124]"
-                        : "bg-stone-100 text-stone-700 hover:bg-stone-200"
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-              <span className="text-xs font-semibold text-stone-500">
-                Showing {filteredTenders.length} tender notice
-                {filteredTenders.length === 1 ? "" : "s"}
-              </span>
-            </div>
+            )}
           </div>
 
+          {activeView === "AWARDS" ? (
+            <TenderAwardsView />
+          ) : (
+            <>
           {error && (
             <div className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-700">
               <AlertCircle size={18} />
@@ -464,25 +462,28 @@ export default function ProcurementPage() {
                 <div key={n} className="h-72 animate-pulse rounded-3xl bg-stone-200" />
               ))}
             </div>
-          ) : filteredTenders.length === 0 ? (
+          ) : tenders.length === 0 ? (
             <div className="rounded-3xl border border-stone-200 bg-white p-12 text-center space-y-3">
               <Gavel size={34} className="mx-auto text-stone-300" />
               <h3 className="text-lg font-bold text-[#141517]">
-                No matching procurement tenders found
+                No open procurement tenders right now
               </h3>
               <p className="text-sm text-stone-500 max-w-md mx-auto">
-                Clear your search filters or turn on "Show Closed" to inspect past awarded tenders and evaluations.
+                Turn on "Show Closed &amp; Past Tenders" or view "Published Contract Awards" to inspect previous tenders.
               </p>
             </div>
           ) : (
             <StaggerContainer
-              key={`${awardFilter}-${deptFilter}-${apiLang}`}
+              key={`${includeClosed}-${apiLang}`}
               className="grid grid-cols-1 gap-6 lg:grid-cols-2"
             >
-              {filteredTenders.map((tender) => {
+              {tenders.map((tender) => {
                 const countdown = getTenderCountdown(tender.bid_closing_at || tender.expires_at);
                 const statusVal = tender.award_status || "OPEN";
-                const canBidOnline = statusVal === "OPEN" && !tender.is_closed && !countdown.closed;
+                const canBidOnline =
+                  ["OPEN", "PUBLISHED"].includes(statusVal) &&
+                  !tender.is_closed &&
+                  !countdown.closed;
 
                 return (
                   <StaggerItem
@@ -561,15 +562,18 @@ export default function ProcurementPage() {
                           </span>
                           <span className="inline-flex items-center gap-1 font-bold text-emerald-900">
                             <Banknote size={13} className="text-emerald-700" />
-                            {tender.estimated_budget || "Per Tender Schedule"}
+                            {tender.estimated_budget && /^\d+(\.\d+)?$/.test(String(tender.estimated_budget).trim())
+                              ? `ETB ${Number(tender.estimated_budget).toLocaleString("en-US")}`
+                              : tender.estimated_budget || "Per Tender Schedule"}
                           </span>
                         </div>
                         {tender.bid_closing_at && (
                           <div className="sm:col-span-2 border-t border-stone-200/70 pt-2 mt-0.5 flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-stone-500">
-                              <strong>Closing Deadline:</strong>{" "}
-                              {new Date(tender.bid_closing_at).toLocaleString()}
-                            </span>
+                            <DualDateBadge
+                              date={tender.bid_closing_at}
+                              label="Closes"
+                              compact
+                            />
                             <span className="font-semibold text-stone-600">
                               {tender.bid_count || 0} Bid{Number(tender.bid_count || 0) === 1 ? "" : "s"} Filed
                             </span>
@@ -623,10 +627,10 @@ export default function ProcurementPage() {
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setSelectedTender(tender)}
+                          onClick={() => openTenderDetails(tender)}
                           className="rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-bold text-[#141517] transition hover:bg-stone-50 cursor-pointer"
                         >
-                          View Scope
+                          View Scope &amp; Q&amp;A
                         </button>
                         {canBidOnline ? (
                           <button
@@ -649,6 +653,8 @@ export default function ProcurementPage() {
               })}
             </StaggerContainer>
           )}
+            </>
+          )}
         </section>
 
         {/* Full Tender Scope Detail Modal */}
@@ -661,27 +667,27 @@ export default function ProcurementPage() {
               onClick={(e) => e.stopPropagation()}
               className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-2xl"
             >
-              <div className="flex items-start justify-between gap-4 bg-[#181B20] px-6 py-5 text-white">
+              <div className="flex items-start justify-between gap-4 border-b border-stone-200 bg-white px-6 py-4">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-full bg-[#E5A124] px-2.5 py-0.5 font-mono text-[11px] font-black text-[#141517]">
+                    <span className="rounded-full bg-stone-100 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#971A28]">
                       {selectedTender.bid_reference || `TENDER-${selectedTender.id}`}
                     </span>
-                    <span className="text-xs font-bold text-stone-300">
+                    <span className="text-xs font-semibold text-stone-500">
                       {selectedTender.award_status || "OPEN"}
                     </span>
                   </div>
-                  <h2 className="mt-2 text-xl font-black text-white sm:text-2xl">
+                  <h2 className="mt-1.5 text-lg font-bold text-stone-900 sm:text-xl">
                     {selectedTender.title}
                   </h2>
-                  <p className="mt-1 text-xs text-stone-300">
+                  <p className="mt-0.5 text-xs text-stone-500">
                     {selectedTender.department_name || "Hadiya Zone Administration"}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedTender(null)}
-                  className="rounded-xl p-1.5 text-stone-400 hover:bg-white/10 hover:text-white cursor-pointer"
+                  className="rounded-xl p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
                   aria-label="Close tender details"
                 >
                   <X size={20} />
@@ -695,7 +701,9 @@ export default function ProcurementPage() {
                       Estimated Budget
                     </span>
                     <span className="font-bold text-emerald-900">
-                      {selectedTender.estimated_budget || "Per Schedule"}
+                      {selectedTender.estimated_budget && /^\d+(\.\d+)?$/.test(String(selectedTender.estimated_budget).trim())
+                        ? `ETB ${Number(selectedTender.estimated_budget).toLocaleString("en-US")}`
+                        : selectedTender.estimated_budget || "Per Schedule"}
                     </span>
                   </div>
                   <div>
@@ -708,13 +716,26 @@ export default function ProcurementPage() {
                   </div>
                   <div>
                     <span className="block font-bold uppercase text-stone-400">
-                      Bid Closing Date
+                      Bid Closing &amp; Opening
                     </span>
-                    <span className="font-bold text-[#971A28]">
-                      {selectedTender.bid_closing_at
-                        ? new Date(selectedTender.bid_closing_at).toLocaleString()
-                        : "See Tender Document"}
-                    </span>
+                    <div className="mt-0.5 space-y-1">
+                      {selectedTender.bid_closing_at ? (
+                        <DualDateBadge
+                          date={selectedTender.bid_closing_at}
+                          label="Closes"
+                          compact
+                        />
+                      ) : (
+                        <span className="font-bold text-[#971A28]">See Tender Document</span>
+                      )}
+                      {selectedTender.bid_opening_at && (
+                        <DualDateBadge
+                          date={selectedTender.bid_opening_at}
+                          label="Opens"
+                          compact
+                        />
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -730,6 +751,36 @@ export default function ProcurementPage() {
                   {selectedTender.body}
                 </div>
 
+                {selectedTender.awardee_name && (
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-950 space-y-1">
+                    <div className="flex items-center gap-2 font-extrabold text-emerald-900">
+                      <Award size={15} className="shrink-0 text-emerald-700" />
+                      <span>Awarded Contractor / Supplier: {selectedTender.awardee_name}</span>
+                    </div>
+                    {selectedTender.award_notes && (
+                      <p className="text-emerald-800 pl-6">{selectedTender.award_notes}</p>
+                    )}
+                  </div>
+                )}
+
+                {(selectedTender.department_phone || selectedTender.department_email) && (
+                  <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-xs text-stone-600">
+                    <span className="font-bold text-stone-800">Procuring Office Contact:</span>
+                    {selectedTender.department_phone && (
+                      <span className="inline-flex items-center gap-1">
+                        <Phone size={12} className="text-[#971A28]" />
+                        {selectedTender.department_phone}
+                      </span>
+                    )}
+                    {selectedTender.department_email && (
+                      <span className="inline-flex items-center gap-1">
+                        <Mail size={12} className="text-[#971A28]" />
+                        {selectedTender.department_email}
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {selectedTender.attachment_url && (
                   <a
                     href={getUploadsUrl(selectedTender.attachment_url)}
@@ -742,6 +793,11 @@ export default function ProcurementPage() {
                     <span>Download Official Bidding Document (PDF)</span>
                   </a>
                 )}
+
+                <TenderClarificationPanel
+                  tenderId={selectedTender.id}
+                  clarifications={selectedTender.clarifications || []}
+                />
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 bg-stone-50 px-6 py-4">
@@ -752,7 +808,7 @@ export default function ProcurementPage() {
                 >
                   Close
                 </button>
-                {(selectedTender.award_status || "OPEN") === "OPEN" &&
+                {["OPEN", "PUBLISHED"].includes(selectedTender.award_status || "OPEN") &&
                   !selectedTender.is_closed && (
                     <button
                       type="button"
@@ -778,14 +834,13 @@ export default function ProcurementPage() {
               onClick={(e) => e.stopPropagation()}
               className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-2xl"
             >
-              <div className="bg-[#181B20] px-6 py-5 text-white">
+              <div className="border-b border-stone-200 bg-white px-6 py-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#E5A124]">
-                      Online Sealed Bid Submission •{" "}
+                    <span className="font-mono text-[11px] font-bold text-[#971A28]">
                       {bidTender.bid_reference || `TENDER-${bidTender.id}`}
                     </span>
-                    <h2 className="mt-1 text-lg font-extrabold text-white">
+                    <h2 className="mt-0.5 text-lg font-bold text-stone-900">
                       {bidTender.title}
                     </h2>
                   </div>
@@ -793,35 +848,10 @@ export default function ProcurementPage() {
                     type="button"
                     disabled={submitting}
                     onClick={() => setBidTender(null)}
-                    className="rounded-xl p-1.5 text-stone-400 hover:bg-white/10 hover:text-white cursor-pointer"
+                    className="rounded-xl p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
                   >
                     <X size={20} />
                   </button>
-                </div>
-
-                <div className="mt-4 grid grid-cols-3 gap-2 text-[11px] font-bold">
-                  {[
-                    { num: 1, label: "1. Vendor Profile" },
-                    { num: 2, label: "2. Financial & Offer" },
-                    { num: 3, label: "3. Upload & Seal" },
-                  ].map((s) => (
-                    <button
-                      key={s.num}
-                      type="button"
-                      onClick={() => {
-                        if (s.num < bidStep) setBidStep(s.num);
-                      }}
-                      className={`rounded-xl py-2 px-2 text-center transition ${
-                        bidStep === s.num
-                          ? "bg-[#971A28] text-white"
-                          : bidStep > s.num
-                            ? "bg-emerald-500/20 text-emerald-300 cursor-pointer"
-                            : "bg-white/5 text-stone-400"
-                      }`}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
                 </div>
               </div>
 
@@ -883,7 +913,65 @@ export default function ProcurementPage() {
 
                       <div>
                         <label className="block text-xs font-bold text-stone-700 mb-1">
-                          Vendor Sector Category
+                          Trade License Expiry Date{" "}
+                          <span className="text-[#971A28]">*</span>
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          min={new Date().toISOString().slice(0, 10)}
+                          value={form.tradeLicenseExpiry}
+                          onChange={(e) => setForm({ ...form, tradeLicenseExpiry: e.target.value })}
+                          className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-stone-700 mb-1">
+                          Tax Clearance Certificate Ref.{" "}
+                          <span className="text-[#971A28]">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={form.taxClearanceRef}
+                          onChange={(e) => setForm({ ...form, taxClearanceRef: e.target.value })}
+                          placeholder="e.g., ERCA-HZ-2026-441"
+                          className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-stone-700 mb-1">
+                          Tax Clearance Expiry Date{" "}
+                          <span className="text-[#971A28]">*</span>
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          min={new Date().toISOString().slice(0, 10)}
+                          value={form.taxClearanceExpiry}
+                          onChange={(e) => setForm({ ...form, taxClearanceExpiry: e.target.value })}
+                          className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-stone-700 mb-1">
+                          Authorized Signatory Fayda FIN (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={form.faydaFin}
+                          onChange={(e) => setForm({ ...form, faydaFin: e.target.value })}
+                          placeholder="12-16 digit Fayda FIN"
+                          className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 font-mono text-sm focus:border-[#971A28] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-stone-700 mb-1">
+                          Vendor Business Category
                         </label>
                         <select
                           value={form.vendorCategory}
@@ -1087,19 +1175,20 @@ export default function ProcurementPage() {
                         )}
                       </div>
 
-                      {/* Financial / BoQ Optional Upload */}
-                      <div className="rounded-2xl border border-stone-200 bg-white p-5">
+                      {/* Sealed Financial / BoQ Upload (Required e-GP Envelope) */}
+                      <div className="rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/40 p-5">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="flex items-start gap-3">
-                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
                               <Banknote size={20} />
                             </span>
                             <div>
                               <p className="text-sm font-bold text-[#141517]">
-                                Financial BoQ &amp; CPO Scan (Optional / Recommended)
+                                Sealed Financial Offer / BoQ Bundle{" "}
+                                <span className="text-[#971A28]">*</span>
                               </p>
-                              <p className="text-xs text-stone-500">
-                                PDF, XLSX, DOCX, or JPG/PNG scan up to 10 MB
+                              <p className="text-xs text-stone-600">
+                                PDF, XLSX, DOCX, or scan up to 10 MB — encrypted &amp; sealed on server until formal bid opening
                               </p>
                             </div>
                           </div>
@@ -1175,6 +1264,7 @@ export default function ProcurementPage() {
 
                   {bidStep < 3 ? (
                     <button
+                      key="bid-continue"
                       type="button"
                       onClick={() => validateStepAndAdvance(bidStep + 1)}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#181B20] px-5 py-2.5 text-xs font-bold text-[#E5A124] hover:bg-black cursor-pointer"
@@ -1184,6 +1274,7 @@ export default function ProcurementPage() {
                     </button>
                   ) : (
                     <button
+                      key="bid-submit"
                       type="submit"
                       disabled={submitting}
                       className="inline-flex items-center gap-2 rounded-xl bg-[#971A28] px-6 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#7E1420] disabled:opacity-60 cursor-pointer"

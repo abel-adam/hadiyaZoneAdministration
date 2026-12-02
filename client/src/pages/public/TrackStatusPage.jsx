@@ -21,10 +21,15 @@ import {
   Trash2,
   ArrowRight,
   ShieldCheck,
+  Phone,
+  XCircle,
+  Lock,
+  Unlock,
 } from "lucide-react";
 import PageHero from "../../components/common/PageHero";
 import { PageTransition } from "../../components/common/MotionPrimitives";
 import QrConfirmationSlip from "../../components/common/QrConfirmationSlip";
+import DualDateBadge from "../../components/common/DualDateBadge";
 import { portalService } from "../../services/portalService";
 import { useLanguage } from "../../context/LanguageContext";
 import { getRecentTickets, clearRecentTickets } from "../../utils/recentTickets";
@@ -99,7 +104,7 @@ const TICKET_TYPES = [
 export default function TrackStatusPage() {
   const { code: routeCode } = useParams();
   const [searchParams] = useSearchParams();
-  const initialCode = routeCode || searchParams.get("code") || "";
+  const initialCode = routeCode || searchParams.get("ticket") || searchParams.get("code") || "";
 
   const { t } = useLanguage();
   const [inputCode, setInputCode] = useState(initialCode);
@@ -107,6 +112,12 @@ export default function TrackStatusPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [qrOpen, setQrOpen] = useState(false);
+
+  // Second-factor PII unlock state
+  const [verifyInput, setVerifyInput] = useState("");
+  const [verifiedCredential, setVerifiedCredential] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState("");
 
   // Reference Code Recovery ("Forgot Reference Code?") State
   const [recoveryOpen, setRecoveryOpen] = useState(false);
@@ -121,7 +132,15 @@ export default function TrackStatusPage() {
   const [recoveredList, setRecoveredList] = useState(null);
   const [recentTickets, setRecentTickets] = useState(() => getRecentTickets());
 
-  const performLookup = useCallback(async (raw) => {
+  // Self-service appointment cancellation
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelVerify, setCancelVerify] = useState("");
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancellingApt, setCancellingApt] = useState(false);
+  const [cancelError, setCancelError] = useState("");
+  const [cancelNotice, setCancelNotice] = useState("");
+
+  const performLookup = useCallback(async (raw, verifyFactor = "") => {
     const clean = String(raw || "").trim().toUpperCase();
     if (!clean) {
       setError(
@@ -134,10 +153,24 @@ export default function TrackStatusPage() {
     setLoading(true);
     setError("");
     setResult(null);
+    setCancelOpen(false);
+    setCancelError("");
+    setCancelNotice("");
+    setUnlockError("");
+    if (!verifyFactor) {
+      setVerifyInput("");
+      setVerifiedCredential("");
+    }
 
     try {
-      const res = await portalService.trackTicket(clean);
+      const res = verifyFactor
+        ? await portalService.verifiedTrackLookup({
+            referenceCode: clean,
+            verification: verifyFactor,
+          })
+        : await portalService.trackTicket(clean);
       setResult(res?.data || res);
+      if (verifyFactor) setVerifiedCredential(verifyFactor);
     } catch (err) {
       setError(
         err?.response?.data?.message ||
@@ -147,6 +180,65 @@ export default function TrackStatusPage() {
       setLoading(false);
     }
   }, []);
+
+  const handleUnlockRecord = async (e) => {
+    e.preventDefault();
+    if (!result?.referenceCode) return;
+    const cleanVerify = verifyInput.trim();
+    if (cleanVerify.length < 3) {
+      setUnlockError("Enter your phone number, email, Fayda FIN, Kebele ID, or bidder TIN.");
+      return;
+    }
+    setUnlocking(true);
+    setUnlockError("");
+    try {
+      const res = await portalService.verifiedTrackLookup({
+        referenceCode: result.referenceCode,
+        verification: cleanVerify,
+      });
+      setResult(res?.data || res);
+      setVerifiedCredential(cleanVerify);
+      setCancelVerify(cleanVerify);
+    } catch (err) {
+      setUnlockError(
+        err?.response?.data?.message ||
+          "Verification factor did not match our encrypted record for this ticket.",
+      );
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
+  const handleCancelAppointment = async (e) => {
+    e.preventDefault();
+    if (!result?.referenceCode) return;
+    setCancelError("");
+    setCancelNotice("");
+    if (cancelVerify.trim().length < 3) {
+      setCancelError("Please enter the phone number, email, or Kebele ID used when booking.");
+      return;
+    }
+    setCancellingApt(true);
+    try {
+      const res = await portalService.cancelAppointment(result.referenceCode, {
+        verification: cancelVerify.trim(),
+        reason: cancelReason.trim(),
+      });
+      setCancelOpen(false);
+      setCancelVerify("");
+      setCancelReason("");
+      await performLookup(result.referenceCode);
+      setCancelNotice(
+        res?.message || "Your appointment was cancelled and the slot is now released.",
+      );
+    } catch (err) {
+      setCancelError(
+        err?.response?.data?.message || "Unable to cancel this appointment right now.",
+      );
+    } finally {
+      setCancellingApt(false);
+    }
+  };
 
   useEffect(() => {
     if (initialCode) {
@@ -216,7 +308,7 @@ export default function TrackStatusPage() {
             "trackHeroSub",
             "Enter your tracking reference code (HZ-SRV-..., HZ-JOB-..., HZ-BID-..., HZ-FDB-..., or HZ-APT-...) to view live status, or recover a forgotten code.",
           )}
-          backgroundImage="/images/hosaena-hero-plaza.jpg"
+          backgroundImage="/images/hosaena-hero-plaza.webp"
         />
 
         <section className="mx-auto max-w-[1000px] px-4 py-10 sm:px-6 space-y-6">
@@ -321,7 +413,7 @@ export default function TrackStatusPage() {
                 <Calendar size={15} className="mt-0.5 shrink-0 text-amber-700" />
                 <div>
                   <span className="font-mono font-bold text-[#141517]">HZ-APT-...</span>
-                  <p className="mt-0.5 text-[11px] text-stone-500">Appointments</p>
+                  <p className="mt-0.5 text-[11px] text-stone-500">Office Visits (Assigned)</p>
                 </div>
               </div>
               <div className="flex items-start gap-2 rounded-2xl bg-stone-50 p-3">
@@ -405,7 +497,8 @@ export default function TrackStatusPage() {
 
                   <div>
                     <label className="block text-xs font-bold text-stone-700 mb-1">
-                      Mobile Phone Used
+                      Mobile Phone Used (9-Digit Ethiopian Number){" "}
+                      <span className="text-[#971A28]">*</span>
                     </label>
                     <input
                       type="tel"
@@ -413,14 +506,15 @@ export default function TrackStatusPage() {
                       onChange={(e) =>
                         setRecoveryForm({ ...recoveryForm, phone: e.target.value })
                       }
-                      placeholder="e.g., 0911... or +251 911..."
+                      placeholder="e.g., 0911223344 or 911223344"
                       className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-stone-700 mb-1">
-                      Email Address Used
+                      Or Email Address Used{" "}
+                      <span className="text-stone-400 font-normal">(if no phone)</span>
                     </label>
                     <input
                       type="email"
@@ -546,22 +640,31 @@ export default function TrackStatusPage() {
                   <h2 className="mt-2 text-2xl font-black text-[#141517]">
                     {result.title}
                   </h2>
-                  <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-stone-600">
-                    <span className="inline-flex items-center gap-1.5">
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-stone-600">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[#141517]">
                       <Building2 size={14} className="text-[#971A28]" />
                       {result.department || "Hadiya Zone Administration"}
                     </span>
-                    {result.woreda && (
+                    {result.officeAddress && (
                       <span className="inline-flex items-center gap-1.5">
                         <MapPin size={14} className="text-[#971A28]" />
+                        {result.officeAddress}
+                      </span>
+                    )}
+                    {result.officePhone && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Phone size={14} className="text-[#971A28]" />
+                        {result.officePhone}
+                      </span>
+                    )}
+                    {result.woreda && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <MapPin size={14} className="text-stone-400" />
                         {result.woreda}
                       </span>
                     )}
                     {result.submittedAt && (
-                      <span className="inline-flex items-center gap-1.5">
-                        <Clock size={14} className="text-[#971A28]" />
-                        Submitted {new Date(result.submittedAt).toLocaleString()}
-                      </span>
+                      <DualDateBadge date={result.submittedAt} label="Submitted" compact />
                     )}
                   </div>
                 </div>
@@ -580,17 +683,94 @@ export default function TrackStatusPage() {
                     result.recordType === "VACANCY_APPLICATION" ||
                     result.recordType === "BID_SUBMISSION" ||
                     result.recordType === "APPOINTMENT") && (
-                    <button
-                      type="button"
-                      onClick={() => setQrOpen(true)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3.5 py-1.5 text-xs font-bold text-[#141517] hover:bg-stone-50 cursor-pointer"
-                    >
-                      <QrCode size={14} className="text-[#971A28]" />
-                      <span>QR Pass</span>
-                    </button>
+                    <>
+                      <Link
+                        to={`/verify/${encodeURIComponent(result.referenceCode)}`}
+                        className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                      >
+                        <ShieldCheck size={13} />
+                        <span>Verify Seal</span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setQrOpen(true)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3.5 py-1.5 text-xs font-bold text-[#141517] hover:bg-stone-50 cursor-pointer"
+                      >
+                        <QrCode size={14} className="text-[#971A28]" />
+                        <span>QR Pass</span>
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
+
+              {/* Privacy Protection: Second-Factor Verification Banner */}
+              {result.requiresVerification &&
+                result.recordType === "FEEDBACK" &&
+                result.hasVerificationContact === false && (
+                  <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 text-xs text-stone-700 flex items-start gap-2.5">
+                    <Lock size={16} className="mt-0.5 shrink-0 text-stone-500" />
+                    <div>
+                      <p className="font-bold text-stone-900">
+                        Anonymous Feedback Privacy Mode
+                      </p>
+                      <p className="mt-0.5">
+                        Because this submission was filed anonymously without a contact factor, only its current status and assigned office are displayed publicly.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+              {result.requiresVerification &&
+                !(
+                  result.recordType === "FEEDBACK" &&
+                  result.hasVerificationContact === false
+                ) && (
+                <form
+                  onSubmit={handleUnlockRecord}
+                  className="rounded-2xl border border-amber-200 bg-amber-50/75 p-4 sm:p-5 space-y-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5">
+                      <Lock size={17} className="mt-0.5 shrink-0 text-amber-800" />
+                      <div>
+                        <p className="font-extrabold text-amber-950">
+                          Citizen Privacy Lock Active — Verify Identity to View Full Details
+                        </p>
+                        <p className="text-amber-900 mt-0.5">
+                          For citizen privacy, personal names, exact appointment times, committee remarks, and responses are masked until verified with a matching credential.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  {unlockError && (
+                    <div className="rounded-xl border border-rose-200 bg-white px-3 py-2 text-rose-700 font-semibold">
+                      {unlockError}
+                    </div>
+                  )}
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={verifyInput}
+                      onChange={(e) => setVerifyInput(e.target.value)}
+                      placeholder="Enter submitted Phone, Email, Fayda FIN, Kebele ID, or TIN..."
+                      className="flex-1 rounded-xl border border-amber-300 bg-white px-3.5 py-2 text-xs font-medium text-[#141517] focus:border-[#971A28] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={unlocking}
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#971A28] px-4 py-2 font-bold text-white hover:bg-[#7E1420] disabled:opacity-60 cursor-pointer"
+                    >
+                      {unlocking ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : (
+                        <Unlock size={13} />
+                      )}
+                      <span>Unlock Private Details</span>
+                    </button>
+                  </div>
+                </form>
+              )}
 
               {/* Service Request Workflow Stepper */}
               {result.recordType === "SERVICE_REQUEST" && (
@@ -623,6 +803,16 @@ export default function TrackStatusPage() {
                       );
                     })}
                   </div>
+
+                  {result.slaDueAt && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <DualDateBadge
+                        date={result.slaDueAt}
+                        label={`SLA Target (${result.slaHoursTarget || 72}h)`}
+                        compact
+                      />
+                    </div>
+                  )}
 
                   {(result.status === "ACTION_REQUIRED" ||
                     result.status === "REJECTED") && (
@@ -802,39 +992,119 @@ export default function TrackStatusPage() {
                   )}
 
                   <div className="rounded-2xl border border-amber-200 bg-[#FFFBEB] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <span className="font-bold uppercase tracking-wider text-amber-800">
                         Scheduled Office Verification Visit
                       </span>
-                      <p className="text-sm font-extrabold text-[#141517]">
-                        {String(result.appointment.date).slice(0, 10)} •{" "}
-                        {result.appointment.timeSlot}
-                      </p>
+                      {result.appointment.date ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <DualDateBadge
+                            date={result.appointment.date}
+                            label="Visit"
+                            compact
+                          />
+                          <span className="text-sm font-extrabold text-[#141517]">
+                            • {result.appointment.timeSlot}
+                          </span>
+                        </div>
+                      ) : (
+                        <p className="text-xs font-semibold text-amber-900">
+                          Date &amp; time slot protected until identity verification above.
+                        </p>
+                      )}
                       <p className="text-stone-600">
                         Confirmation Pass:{" "}
                         <span className="font-mono font-bold text-[#141517]">
-                          {result.appointment.confirmationCode}
+                          {result.appointment.confirmationCode || "Protected until identity verification"}
                         </span>{" "}
                         ({String(result.appointment.status || "").replace(/_/g, " ")})
                       </p>
-                      {result.appointment.handledBy && (
-                        <p className="text-stone-600">
-                          Assigned Case Officer:{" "}
-                          <span className="font-semibold text-[#141517]">
-                            {result.appointment.handledBy}
-                          </span>
-                        </p>
-                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setQrOpen(true)}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#181B20] px-4 py-2 text-xs font-bold text-amber-300 hover:bg-black cursor-pointer"
-                    >
-                      <QrCode size={14} />
-                      <span>Open Printable Pass</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setQrOpen(true)}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#181B20] px-4 py-2 text-xs font-bold text-amber-300 hover:bg-black cursor-pointer"
+                      >
+                        <QrCode size={14} />
+                        <span>Open Printable Pass</span>
+                      </button>
+                      {result.recordType === "APPOINTMENT" &&
+                        result.status === "BOOKED" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCancelOpen((v) => !v);
+                              setCancelError("");
+                            }}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 hover:border-rose-300 hover:text-rose-700 cursor-pointer"
+                          >
+                            <XCircle size={14} />
+                            <span>{cancelOpen ? "Close" : "Cancel Visit"}</span>
+                          </button>
+                        )}
+                    </div>
                   </div>
+
+                  {cancelNotice && (
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs font-medium text-emerald-800">
+                      {cancelNotice}
+                    </div>
+                  )}
+
+                  {cancelOpen &&
+                    result.recordType === "APPOINTMENT" &&
+                    result.status === "BOOKED" && (
+                      <form
+                        onSubmit={handleCancelAppointment}
+                        className="rounded-2xl border border-rose-200 bg-rose-50/70 p-4 space-y-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-rose-900">
+                            Verify Identity to Cancel Appointment &amp; Free Slot
+                          </span>
+                        </div>
+                        {cancelError && (
+                          <p className="rounded-lg bg-white border border-rose-200 px-3 py-2 text-rose-700 font-medium">
+                            {cancelError}
+                          </p>
+                        )}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <input
+                            type="text"
+                            required
+                            value={cancelVerify}
+                            onChange={(e) => setCancelVerify(e.target.value)}
+                            placeholder="Phone, email, or Kebele/Fayda ID used at booking *"
+                            className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs focus:border-[#971A28] focus:outline-none"
+                          />
+                          <input
+                            type="text"
+                            value={cancelReason}
+                            onChange={(e) => setCancelReason(e.target.value)}
+                            placeholder="Reason for cancellation (optional)"
+                            className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs focus:border-[#971A28] focus:outline-none"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setCancelOpen(false)}
+                            className="rounded-xl border border-stone-300 bg-white px-3.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50 cursor-pointer"
+                          >
+                            Keep Booking
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={cancellingApt}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 px-4 py-1.5 text-xs font-bold text-white hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
+                          >
+                            {cancellingApt && <Loader2 size={13} className="animate-spin" />}
+                            <span>Confirm Cancellation</span>
+                          </button>
+                        </div>
+                      </form>
+                    )}
 
                   {result.recordType === "APPOINTMENT" && (
                     <>
@@ -891,8 +1161,8 @@ export default function TrackStatusPage() {
                               >
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                                   <span className="font-bold text-emerald-900">
-                                    {resp.responder_name || "Administration Officer"} (
-                                    {resp.responder_role?.replace("_", " ")})
+                                    Official Office Response (
+                                    {resp.responder_role?.replace(/_/g, " ") || "Department Case Officer"})
                                   </span>
                                   <span className="text-stone-500">
                                     {new Date(resp.created_at).toLocaleString()}
@@ -919,10 +1189,11 @@ export default function TrackStatusPage() {
                       <strong>Category:</strong> {result.category || "General"}
                     </span>
                     {result.slaDueAt && (
-                      <span>
-                        <strong>72h Response SLA Target:</strong>{" "}
-                        {new Date(result.slaDueAt).toLocaleString()}
-                      </span>
+                      <DualDateBadge
+                        date={result.slaDueAt}
+                        label="72h Response SLA Target"
+                        compact
+                      />
                     )}
                   </div>
 
@@ -946,8 +1217,8 @@ export default function TrackStatusPage() {
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                               <span className="font-bold text-emerald-900">
-                                {resp.responder_name || "Administration Officer"} (
-                                {resp.responder_role?.replace("_", " ")})
+                                Official Office Response (
+                                {resp.responder_role?.replace(/_/g, " ") || "Department Case Officer"})
                               </span>
                               <span className="text-stone-500">
                                 {new Date(resp.created_at).toLocaleString()}
