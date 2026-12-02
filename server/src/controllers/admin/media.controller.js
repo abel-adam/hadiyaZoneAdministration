@@ -27,7 +27,7 @@ async function getMediaLibrary(req, res) {
   try {
     const { category, type } = req.query;
     let sql = `
-      SELECT m.*, u.full_name AS uploader_name,
+      SELECT m.*, COALESCE(u.full_name, 'Former Administrator') AS uploader_name,
              (
                (SELECT COUNT(*) FROM content_media cm WHERE cm.media_id = m.id) +
                (SELECT COUNT(*) FROM contents c WHERE c.cover_media_id = m.id) +
@@ -39,7 +39,7 @@ async function getMediaLibrary(req, res) {
                (SELECT COUNT(*) FROM portal_hero_images phi WHERE phi.media_id = m.id)
              ) AS used_in_count
       FROM media_assets m
-      INNER JOIN users u ON m.uploaded_by = u.id
+      LEFT JOIN users u ON m.uploaded_by = u.id
       WHERE 1 = 1
     `;
     const params = [];
@@ -223,7 +223,7 @@ async function toggleMediaGalleryVisibility(req, res) {
     }
     const asset = rows[0];
     if (
-      req.user.role === "EDITOR" &&
+      req.user.role !== "SUPER_ADMIN" &&
       Number(asset.uploaded_by) !== Number(req.user.id)
     ) {
       return res.status(403).json({
@@ -282,7 +282,7 @@ async function deleteMediaAsset(req, res) {
 
     const asset = rows[0];
     if (
-      req.user.role === "EDITOR" &&
+      req.user.role !== "SUPER_ADMIN" &&
       Number(asset.uploaded_by) !== Number(req.user.id)
     ) {
       return res.status(403).json({

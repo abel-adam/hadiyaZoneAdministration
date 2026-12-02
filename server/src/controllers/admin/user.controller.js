@@ -17,7 +17,7 @@ async function getUsers(req, res) {
 
     const [rows] = await pool.execute(
       `SELECT u.id, u.full_name, u.username, u.email, u.status, u.department_id,
-              u.last_login_at, u.created_at, r.role_name, d.office_name
+              u.is_office_head, u.last_login_at, u.created_at, r.role_name, d.office_name
        FROM users u
        INNER JOIN roles r ON u.role_id = r.id
        LEFT JOIN departments d ON u.department_id = d.id
@@ -27,7 +27,7 @@ async function getUsers(req, res) {
     );
     return res.json({
       success: true,
-      data: rows,
+      data: rows.map((r) => ({ ...r, is_office_head: Boolean(r.is_office_head) })),
       meta: {
         total: Number(total),
         page,
@@ -49,6 +49,7 @@ async function createUser(req, res) {
       password,
       roleName,
       departmentId,
+      isOfficeHead,
       status,
     } = req.body;
 
@@ -99,38 +100,101 @@ async function createUser(req, res) {
       (typeof username === "string" && username.trim()) ||
       `${cleanFullName.toLowerCase().split(/\s+/)[0]}.${roleName.toLowerCase().replace(/_/g, "")}`;
 
-    const [duplicates] = await pool.execute(
-      `SELECT id FROM users WHERE LOWER(TRIM(email)) = LOWER(?) OR LOWER(TRIM(username)) = LOWER(?) LIMIT 1`,
-      [cleanEmail, cleanUsername],
+    const [dupEmail] = await pool.execute(
+      `SELECT id FROM users WHERE LOWER(TRIM(email)) = LOWER(?) LIMIT 1`,
+      [cleanEmail],
     );
-    if (duplicates.length > 0) {
+    if (dupEmail.length > 0) {
       return res.status(409).json({
         success: false,
-        message: "An administrator account with that email or username already exists.",
+        message: "An administrator account with this email already exists. Email must be unique.",
       });
     }
 
+    const [dupUsername] = await pool.execute(
+      `SELECT id FROM users WHERE LOWER(TRIM(username)) = LOWER(?) LIMIT 1`,
+      [cleanUsername],
+    );
+    if (dupUsername.length > 0) {
+      return res.status(409).json({
+        success: false,
+        message: "An administrator account with this username already exists. Username must be unique.",
+      });
+    }
+
+    const parsedDeptId =
+      roleName === "SUPER_ADMIN"
+        ? null
+        : parsePositiveInt(departmentId) || null;
+
+    if (roleName === "DEPARTMENT_OFFICER" && !parsedDeptId) {
+      return res.status(400).json({
+        success: false,
+        message: "A Department Officer account must be assigned to an office.",
+      });
+    }
+
+    const wantsOfficeHead =
+      Boolean(parsedDeptId) &&
+      roleName !== "SUPER_ADMIN" &&
+      (isOfficeHead === true || isOfficeHead === "true" || isOfficeHead === 1);
+
     const passwordHash = await bcrypt.hash(password, 10);
 
-    const [result] = await pool.execute(
-      `INSERT INTO users (full_name, username, email, password_hash, role_id, department_id, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [
-        cleanFullName,
-        cleanUsername,
-        cleanEmail,
-        passwordHash,
-        roleRows[0].id,
-        parsePositiveInt(departmentId) || null,
-        safeStatus,
-      ],
-    );
+    const txResult = await withTransaction(async (conn) => {
+      if (parsedDeptId) {
+        const [deptRows] = await conn.execute(
+          `SELECT id, office_name FROM departments WHERE id = ? LIMIT 1 FOR UPDATE`,
+          [parsedDeptId],
+        );
+        if (deptRows.length === 0) {
+          return { errorStatus: 400, message: "Selected office was not found." };
+        }
+
+        const [existingOfficeUsers] = await conn.execute(
+          `SELECT id, full_name
+           FROM users
+           WHERE department_id = ?
+           LIMIT 1`,
+          [parsedDeptId],
+        );
+        if (existingOfficeUsers.length > 0) {
+          return {
+            errorStatus: 409,
+            message: `${deptRows[0].office_name} already has an administrator account (${existingOfficeUsers[0].full_name}). Creating another account for an office that already has one is not allowed.`,
+          };
+        }
+      }
+
+      const [result] = await conn.execute(
+        `INSERT INTO users (full_name, username, email, password_hash, role_id, department_id, is_office_head, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          cleanFullName,
+          cleanUsername,
+          cleanEmail,
+          passwordHash,
+          roleRows[0].id,
+          parsedDeptId,
+          wantsOfficeHead ? 1 : 0,
+          safeStatus,
+        ],
+      );
+      return { insertId: result.insertId };
+    });
+
+    if (txResult.errorStatus) {
+      return res.status(txResult.errorStatus).json({
+        success: false,
+        message: txResult.message,
+      });
+    }
 
     await logAudit({
       userId: req.user.id,
-      action: `Created ${roleName} Account`,
+      action: `Created ${roleName} Account${wantsOfficeHead ? " (Office Head)" : ""}`,
       targetType: "USER",
-      targetId: result.insertId,
+      targetId: txResult.insertId,
       targetTitle: `${cleanFullName} (${cleanEmail})`,
       req,
     });
@@ -138,14 +202,22 @@ async function createUser(req, res) {
     return res.status(201).json({
       success: true,
       data: {
-        id: result.insertId,
+        id: txResult.insertId,
         fullName: cleanFullName,
         username: cleanUsername,
         email: cleanEmail,
         roleName,
+        departmentId: parsedDeptId,
+        isOfficeHead: wantsOfficeHead,
       },
     });
   } catch (error) {
+    if (error?.code === "ER_DUP_ENTRY" || error?.errno === 1062) {
+      return res.status(409).json({
+        success: false,
+        message: "An administrator account with this email or username already exists.",
+      });
+    }
     return sendServerError(res, "Failed to create user.", error);
   }
 }
@@ -169,7 +241,7 @@ async function updateUser(req, res) {
     }
     const existing = existingRows[0];
 
-    const { fullName, username, email, password, roleName, departmentId, status } =
+    const { fullName, username, email, password, roleName, departmentId, isOfficeHead, status } =
       req.body;
 
     const cleanFullName =
@@ -193,19 +265,27 @@ async function updateUser(req, res) {
       });
     }
 
-    if (cleanEmail || cleanUsername) {
-      const [duplicates] = await pool.execute(
-        `SELECT id FROM users
-         WHERE id != ?
-           AND ((? IS NOT NULL AND LOWER(TRIM(email)) = LOWER(?))
-             OR (? IS NOT NULL AND LOWER(TRIM(username)) = LOWER(?)))
-         LIMIT 1`,
-        [id, cleanEmail, cleanEmail, cleanUsername, cleanUsername],
+    if (cleanEmail) {
+      const [dupEmail] = await pool.execute(
+        `SELECT id FROM users WHERE id != ? AND LOWER(TRIM(email)) = LOWER(?) LIMIT 1`,
+        [id, cleanEmail],
       );
-      if (duplicates.length > 0) {
+      if (dupEmail.length > 0) {
         return res.status(409).json({
           success: false,
-          message: "That email or username is already used by another account.",
+          message: "That email is already used by another account.",
+        });
+      }
+    }
+    if (cleanUsername) {
+      const [dupUsername] = await pool.execute(
+        `SELECT id FROM users WHERE id != ? AND LOWER(TRIM(username)) = LOWER(?) LIMIT 1`,
+        [id, cleanUsername],
+      );
+      if (dupUsername.length > 0) {
+        return res.status(409).json({
+          success: false,
+          message: "That username is already used by another account.",
         });
       }
     }
@@ -255,12 +335,29 @@ async function updateUser(req, res) {
       passwordHash = await bcrypt.hash(password, 10);
     }
 
+    const effectiveRole = roleName || existing.role_name;
     const nextDepartmentId =
-      departmentId === undefined
-        ? existing.department_id
-        : departmentId === null || departmentId === ""
-          ? null
-          : parsePositiveInt(departmentId);
+      effectiveRole === "SUPER_ADMIN"
+        ? null
+        : departmentId === undefined
+          ? existing.department_id
+          : departmentId === null || departmentId === ""
+            ? null
+            : parsePositiveInt(departmentId);
+
+    if (effectiveRole === "DEPARTMENT_OFFICER" && !nextDepartmentId) {
+      return res.status(400).json({
+        success: false,
+        message: "A Department Officer account must be assigned to an office.",
+      });
+    }
+
+    const nextIsOfficeHead =
+      effectiveRole === "SUPER_ADMIN" || !nextDepartmentId
+        ? false
+        : isOfficeHead !== undefined
+          ? Boolean(isOfficeHead === true || isOfficeHead === "true" || isOfficeHead === 1)
+          : Boolean(existing.is_office_head);
 
     const shouldBumpTokenVersion = Boolean(
       passwordHash ||
@@ -268,29 +365,65 @@ async function updateUser(req, res) {
         (status && status !== existing.status),
     );
 
-    await pool.execute(
-      `UPDATE users
-       SET full_name = COALESCE(?, full_name),
-           username = COALESCE(?, username),
-           email = COALESCE(?, email),
-           password_hash = COALESCE(?, password_hash),
-           role_id = COALESCE(?, role_id),
-           department_id = ?,
-           status = COALESCE(?, status),
-           token_version = CASE WHEN ? THEN token_version + 1 ELSE token_version END
-       WHERE id = ?`,
-      [
-        cleanFullName,
-        cleanUsername,
-        cleanEmail,
-        passwordHash,
-        roleId,
-        nextDepartmentId,
-        status || null,
-        shouldBumpTokenVersion ? 1 : 0,
-        id,
-      ],
-    );
+    const txResult = await withTransaction(async (conn) => {
+      if (nextDepartmentId) {
+        const [deptRows] = await conn.execute(
+          `SELECT id, office_name FROM departments WHERE id = ? LIMIT 1 FOR UPDATE`,
+          [nextDepartmentId],
+        );
+        if (deptRows.length === 0) {
+          return { errorStatus: 400, message: "Selected office was not found." };
+        }
+
+        const [existingOfficeUsers] = await conn.execute(
+          `SELECT u.id, u.full_name
+           FROM users u
+           WHERE u.department_id = ? AND u.id != ?
+           LIMIT 1`,
+          [nextDepartmentId, id],
+        );
+        if (existingOfficeUsers.length > 0) {
+          return {
+            errorStatus: 409,
+            message: `${deptRows[0].office_name} already has an administrator account (${existingOfficeUsers[0].full_name}). Only one account is allowed per office.`,
+          };
+        }
+      }
+
+      await conn.execute(
+        `UPDATE users
+         SET full_name = COALESCE(?, full_name),
+             username = COALESCE(?, username),
+             email = COALESCE(?, email),
+             password_hash = COALESCE(?, password_hash),
+             role_id = COALESCE(?, role_id),
+             department_id = ?,
+             is_office_head = ?,
+             status = COALESCE(?, status),
+             token_version = CASE WHEN ? THEN token_version + 1 ELSE token_version END
+         WHERE id = ?`,
+        [
+          cleanFullName,
+          cleanUsername,
+          cleanEmail,
+          passwordHash,
+          roleId,
+          nextDepartmentId,
+          nextIsOfficeHead ? 1 : 0,
+          status || null,
+          shouldBumpTokenVersion ? 1 : 0,
+          id,
+        ],
+      );
+      return { ok: true };
+    });
+
+    if (txResult.errorStatus) {
+      return res.status(txResult.errorStatus).json({
+        success: false,
+        message: txResult.message,
+      });
+    }
 
     await logAudit({
       userId: req.user.id,
@@ -303,6 +436,12 @@ async function updateUser(req, res) {
 
     return res.json({ success: true, message: "User account updated." });
   } catch (error) {
+    if (error?.code === "ER_DUP_ENTRY" || error?.errno === 1062) {
+      return res.status(409).json({
+        success: false,
+        message: "That email or username is already used by another account.",
+      });
+    }
     return sendServerError(res, "Failed to update user.", error);
   }
 }
@@ -348,30 +487,7 @@ async function deleteUser(req, res) {
       }
     }
 
-    try {
-      await pool.execute(`DELETE FROM users WHERE id = ?`, [id]);
-    } catch (fkErr) {
-      if (fkErr.code === "ER_ROW_IS_REFERENCED_2" || fkErr.errno === 1451) {
-        await pool.execute(
-          `UPDATE users SET status = 'INACTIVE', token_version = token_version + 1 WHERE id = ?`,
-          [id],
-        );
-        await logAudit({
-          userId: req.user.id,
-          action: "Deactivated Administrator Account (Has historic records)",
-          targetType: "USER",
-          targetId: id,
-          targetTitle: existing[0].full_name || existing[0].email,
-          req,
-        });
-        return res.json({
-          success: true,
-          message:
-            "Administrator account has historic activity and has been deactivated.",
-        });
-      }
-      throw fkErr;
-    }
+    await pool.execute(`DELETE FROM users WHERE id = ?`, [id]);
 
     await logAudit({
       userId: req.user.id,
@@ -384,10 +500,94 @@ async function deleteUser(req, res) {
 
     return res.json({
       success: true,
-      message: "Administrator account deleted successfully.",
+      message: "Administrator account deleted permanently. Historic publications and audit logs remain preserved.",
     });
   } catch (error) {
     return sendServerError(res, "Failed to delete administrator account.", error);
+  }
+}
+
+async function bulkDeleteUsers(req, res) {
+  try {
+    const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const uniqueIds = Array.from(
+      new Set(rawIds.map((val) => parsePositiveInt(val)).filter(Boolean)),
+    );
+
+    if (uniqueIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Select at least one administrator account to delete.",
+      });
+    }
+
+    const filteredIds = uniqueIds.filter((id) => id !== Number(req.user.id));
+    if (filteredIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "You cannot delete your own logged-in administrator account.",
+      });
+    }
+
+    const placeholders = filteredIds.map(() => "?").join(",");
+    const [targets] = await pool.execute(
+      `SELECT u.id, u.full_name, u.email, u.status, r.role_name
+       FROM users u
+       INNER JOIN roles r ON u.role_id = r.id
+       WHERE u.id IN (${placeholders})`,
+      filteredIds,
+    );
+
+    if (targets.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "Selected administrator accounts were not found.",
+      });
+    }
+
+    const activeSuperAdminsToDelete = targets.filter(
+      (t) => t.role_name === "SUPER_ADMIN" && t.status === "ACTIVE",
+    ).length;
+
+    if (activeSuperAdminsToDelete > 0) {
+      const [[{ cnt }]] = await pool.execute(
+        `SELECT COUNT(*) AS cnt
+         FROM users u INNER JOIN roles r ON u.role_id = r.id
+         WHERE r.role_name = 'SUPER_ADMIN' AND u.status = 'ACTIVE'`,
+      );
+      if (Number(cnt) - activeSuperAdminsToDelete < 1) {
+        return res.status(400).json({
+          success: false,
+          message: "At least one active Super Administrator account must remain in the system.",
+        });
+      }
+    }
+
+    const targetIds = targets.map((t) => t.id);
+    const delPlaceholders = targetIds.map(() => "?").join(",");
+    await withTransaction(async (conn) => {
+      await conn.execute(
+        `DELETE FROM users WHERE id IN (${delPlaceholders})`,
+        targetIds,
+      );
+    });
+
+    await logAudit({
+      userId: req.user.id,
+      action: `Bulk Deleted ${targets.length} Administrator Account(s)`,
+      targetType: "USER",
+      targetTitle: targets.map((t) => t.full_name || t.email).join(", ").slice(0, 250),
+      details: { deletedIds: targetIds },
+      req,
+    });
+
+    return res.json({
+      success: true,
+      deletedCount: targets.length,
+      message: `${targets.length} administrator account(s) deleted permanently. Historic publications and audit logs remain preserved.`,
+    });
+  } catch (error) {
+    return sendServerError(res, "Failed to delete selected administrator accounts.", error);
   }
 }
 
@@ -436,7 +636,8 @@ async function updateRolePermissions(req, res) {
     if (role.role_name === "SUPER_ADMIN") {
       return res.status(400).json({
         success: false,
-        message: "SUPER_ADMIN retains all system permissions.",
+        message:
+          "SUPER_ADMIN governance permissions (users, roles, directories, portal settings, audit) are policy-locked; content creation remains isolated to Communication Affairs.",
       });
     }
 
@@ -615,6 +816,7 @@ module.exports = {
   createUser,
   updateUser,
   deleteUser,
+  bulkDeleteUsers,
   getRolesAndPermissions,
   updateRolePermissions,
   getPasswordResetRequests,

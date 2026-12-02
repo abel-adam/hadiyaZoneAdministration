@@ -67,11 +67,10 @@ async function createOffice(req, res) {
     const [result] = await pool.execute(
       `INSERT INTO departments
         (office_name, slug, sector_category, head_name, description, responsibilities, address, phone, email, logo_media_id, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')`,
+       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')`,
       [
         cleanName,
         slug,
-        sectorCategory || "Economic Sector",
         typeof headName === "string" && headName.trim() ? headName.trim() : null,
         description || "",
         Array.isArray(responsibilities)
@@ -185,7 +184,7 @@ async function updateOffice(req, res) {
     await pool.execute(
       `UPDATE departments
        SET office_name = ?,
-           sector_category = ?,
+           sector_category = NULL,
            head_name = ?,
            description = ?,
            responsibilities = ?,
@@ -197,7 +196,6 @@ async function updateOffice(req, res) {
        WHERE id = ?`,
       [
         cleanName,
-        sectorCategory !== undefined ? sectorCategory : current.sector_category,
         headName !== undefined ? headName : current.head_name,
         description !== undefined ? description : current.description,
         responsibilities !== undefined

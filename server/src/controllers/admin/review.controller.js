@@ -1,10 +1,24 @@
 const { pool, withTransaction } = require("../../config/db");
 const { logAudit } = require("../../utils/auditLogger");
+const { syncDocumentVaultForContent } = require("../../services/content.service");
 const {
   ALLOWED_REVIEW_DECISIONS,
   parsePositiveInt,
   sendServerError,
 } = require("../../utils/validators");
+
+async function countSameOfficeCommPeers(userId) {
+  const [[row]] = await pool.execute(
+    `SELECT COUNT(*) AS cnt
+     FROM users u
+     INNER JOIN roles r ON u.role_id = r.id
+     WHERE u.status = 'ACTIVE'
+       AND u.id <> ?
+       AND r.role_name = 'COMMUNICATION_OFFICER'`,
+    [userId],
+  );
+  return Number(row?.cnt || 0);
+}
 
 async function getContentReviews(req, res) {
   try {
@@ -18,11 +32,12 @@ async function getContentReviews(req, res) {
 
     let sql = `
       SELECT cr.id, cr.content_id, cr.reviewer_id, cr.decision, cr.comment, cr.reviewed_at,
-             u.full_name AS reviewer_name, r.role_name AS reviewer_role,
+             COALESCE(u.full_name, 'Former Administrator') AS reviewer_name,
+             COALESCE(r.role_name, 'FORMER_STAFF') AS reviewer_role,
              c.title AS content_title, c.content_type, c.status AS current_status
       FROM content_reviews cr
-      INNER JOIN users u ON cr.reviewer_id = u.id
-      INNER JOIN roles r ON u.role_id = r.id
+      LEFT JOIN users u ON cr.reviewer_id = u.id
+      LEFT JOIN roles r ON u.role_id = r.id
       INNER JOIN contents c ON cr.content_id = c.id
     `;
     const params = [];
@@ -85,11 +100,20 @@ async function submitReviewDecision(req, res) {
       });
     }
 
+    let singleOfficerSignOff = false;
     if (Number(content.created_by) === Number(req.user.id)) {
-      return res.status(403).json({
-        success: false,
-        message: "Accountability Rule: You cannot approve your own submission.",
-      });
+      const peerCount = await countSameOfficeCommPeers(
+        req.user.id,
+        req.user.departmentId,
+      );
+      if (peerCount > 0 && decision !== "RETURNED") {
+        return res.status(403).json({
+          success: false,
+          message:
+            "Accountability Rule: A colleague in your Communication office must approve or reject this submission. You may withdraw it via Return for Correction.",
+        });
+      }
+      singleOfficerSignOff = true;
     }
 
     const newStatus =
@@ -101,7 +125,9 @@ async function submitReviewDecision(req, res) {
 
     const finalComment =
       (typeof comment === "string" && comment.trim()) ||
-      "Verified and approved for publication.";
+      (singleOfficerSignOff && decision === "APPROVED"
+        ? "Single-officer Communication office sign-off and publication."
+        : "Verified and approved for publication.");
 
     await withTransaction(async (conn) => {
       await conn.execute(
@@ -118,6 +144,10 @@ async function submitReviewDecision(req, res) {
          WHERE id = ?`,
         [newStatus, newStatus, req.user.id, newStatus, content.id],
       );
+
+      if (newStatus === "PUBLISHED") {
+        await syncDocumentVaultForContent(conn, content.id);
+      }
     });
 
     await logAudit({
@@ -126,7 +156,7 @@ async function submitReviewDecision(req, res) {
       targetType: content.content_type,
       targetId: content.id,
       targetTitle: content.title,
-      details: { comment: finalComment },
+      details: { comment: finalComment, singleOfficerSignOff },
       req,
     });
 

@@ -13,9 +13,16 @@ async function getAuditLogs(req, res) {
     const fromDate = req.query?.fromDate ? String(req.query.fromDate).trim() : "";
     const toDate = req.query?.toDate ? String(req.query.toDate).trim() : "";
     const securityOnly = req.query?.securityOnly === "true";
+    const commOnly =
+      req.query?.commOnly === "true" ||
+      req.user?.role === "COMMUNICATION_OFFICER";
 
     let whereSql = ` WHERE 1 = 1`;
     const params = [];
+
+    if (commOnly) {
+      whereSql += ` AND (LOWER(a.action) LIKE '%review decision%' OR LOWER(a.action) LIKE '%submitted%' OR LOWER(a.action) LIKE '%resubmitted%' OR LOWER(a.action) LIKE '%publish%')`;
+    }
 
     if (search) {
       const term = `%${escapeSqlLike(search)}%`;

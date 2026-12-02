@@ -1,5 +1,10 @@
 const { pool, withTransaction } = require("../../config/db");
 const { logAudit } = require("../../utils/auditLogger");
+const { queueStatusNotification } = require("../../services/notification.service");
+const {
+  FEEDBACK_TRANSITIONS,
+  assertValidTransition,
+} = require("../../utils/stateMachines");
 const {
   ALLOWED_FEEDBACK_STATUSES,
   escapeSqlLike,
@@ -94,10 +99,11 @@ async function getFeedbackList(req, res) {
       const ids = rows.map((r) => r.id);
       const placeholders = ids.map(() => "?").join(",");
       const [respRows] = await pool.execute(
-        `SELECT fr.*, u.full_name AS responder_name, r.role_name AS responder_role
+        `SELECT fr.*, COALESCE(u.full_name, 'Former Administrator') AS responder_name,
+                COALESCE(r.role_name, 'FORMER_STAFF') AS responder_role
          FROM feedback_responses fr
-         INNER JOIN users u ON fr.responder_id = u.id
-         INNER JOIN roles r ON u.role_id = r.id
+         LEFT JOIN users u ON fr.responder_id = u.id
+         LEFT JOIN roles r ON u.role_id = r.id
          WHERE fr.feedback_id IN (${placeholders})
          ${canHandleFeedback ? "" : "AND fr.is_public = TRUE"}
          ORDER BY fr.created_at ASC`,
@@ -163,7 +169,8 @@ async function updateFeedbackStatus(req, res) {
     }
 
     const [existing] = await pool.execute(
-      `SELECT id, target_department_id, reference_code FROM feedback WHERE id = ? LIMIT 1`,
+      `SELECT id, target_department_id, reference_code, status, is_anonymous, citizen_phone, citizen_email
+       FROM feedback WHERE id = ? LIMIT 1`,
       [id],
     );
     if (existing.length === 0) {
@@ -182,6 +189,12 @@ async function updateFeedbackStatus(req, res) {
       });
     }
 
+    try {
+      assertValidTransition(FEEDBACK_TRANSITIONS, existing[0].status, status, "feedback");
+    } catch (transErr) {
+      return res.status(409).json({ success: false, message: transErr.message });
+    }
+
     await pool.execute(
       `UPDATE feedback
        SET status = ?,
@@ -189,6 +202,16 @@ async function updateFeedbackStatus(req, res) {
        WHERE id = ?`,
       [status, status, id],
     );
+
+    if (!existing[0].is_anonymous && (existing[0].citizen_phone || existing[0].citizen_email)) {
+      await queueStatusNotification(pool, {
+        referenceCode: existing[0].reference_code,
+        entityType: "FEEDBACK",
+        status,
+        phone: existing[0].citizen_phone,
+        email: existing[0].citizen_email,
+      });
+    }
 
     await logAudit({
       userId: req.user.id,
@@ -223,7 +246,8 @@ async function postFeedbackResponse(req, res) {
     }
 
     const [existing] = await pool.execute(
-      `SELECT id, target_department_id, reference_code, status FROM feedback WHERE id = ? LIMIT 1`,
+      `SELECT id, target_department_id, reference_code, status, is_anonymous, citizen_phone, citizen_email
+       FROM feedback WHERE id = ? LIMIT 1`,
       [id],
     );
     if (existing.length === 0) {
@@ -261,6 +285,16 @@ async function postFeedbackResponse(req, res) {
          WHERE id = ?`,
         [resolvedStatus, id],
       );
+
+      if (!existing[0].is_anonymous && (existing[0].citizen_phone || existing[0].citizen_email)) {
+        await queueStatusNotification(conn, {
+          referenceCode: existing[0].reference_code,
+          entityType: "FEEDBACK",
+          status: resolvedStatus,
+          phone: existing[0].citizen_phone,
+          email: existing[0].citizen_email,
+        });
+      }
 
       return ins.insertId;
     });
