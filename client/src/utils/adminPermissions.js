@@ -39,5 +39,5 @@ export function hasPerm(user, permissionName) {
 
 export function hasAnyPerm(user, ...permissionNames) {
   const perms = getUserPermissions(user);
-  return permissionNames.some((name) => perms.includes(name));
+  return permissionNames.flat().some((name) => perms.includes(name));
 }

@@ -100,20 +100,16 @@ export const portalService = {
     return res.data;
   },
 
-  async getAppointmentSlots(departmentId, date) {
-    const res = await apiClient.get("/public/appointments/slots", {
-      params: { departmentId, date },
-    });
-    return unwrapData(res, { slots: [] });
-  },
-
   async submitServiceRequest(formData) {
     const res = await apiClient.post("/public/service-requests", formData);
     return res.data;
   },
 
-  async bookAppointment(payload) {
-    const res = await apiClient.post("/public/appointments", payload);
+  async cancelAppointment(code, payload) {
+    const res = await apiClient.post(
+      `/public/appointments/${encodeURIComponent(code)}/cancel`,
+      payload,
+    );
     return res.data;
   },
 
@@ -122,9 +118,24 @@ export const portalService = {
     return res.data;
   },
 
+  async verifiedTrackLookup(payload) {
+    const res = await apiClient.post("/public/track/lookup", payload);
+    return res.data;
+  },
+
   async recoverTickets(payload) {
     const res = await apiClient.post("/public/track/recover", payload);
     return res.data;
+  },
+
+  async verifyDocument(code) {
+    const res = await apiClient.get(`/public/verify/${encodeURIComponent(code)}`);
+    return res.data;
+  },
+
+  async getVerifiedDocuments() {
+    const res = await apiClient.get("/public/verify");
+    return unwrapData(res, []);
   },
 
   async getVacancies(params = {}) {
@@ -149,11 +160,21 @@ export const portalService = {
     return unwrapData(res, []);
   },
 
+  async getTenderAwards() {
+    const res = await apiClient.get("/public/tenders/awards");
+    return unwrapData(res, []);
+  },
+
   async getTenderBySlug(slug, lang = "en") {
     const res = await apiClient.get(`/public/tenders/${encodeURIComponent(slug)}`, {
       params: { lang },
     });
     return unwrapData(res, null);
+  },
+
+  async submitTenderClarification(tenderId, payload) {
+    const res = await apiClient.post(`/public/tenders/${tenderId}/clarifications`, payload);
+    return res.data;
   },
 
   async submitBidProposal(formData) {

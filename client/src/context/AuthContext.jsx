@@ -1,14 +1,16 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { portalApi } from "../services/api";
 
-const TOKEN_KEY = "hadiya_admin_token";
 const USER_KEY = "hadiya_admin_user";
 
 const AuthContext = createContext(null);
 
 function getStoredUser() {
   try {
-    const raw = localStorage.getItem(USER_KEY);
+    // Migrate/purge any legacy localStorage token from prior releases
+    localStorage.removeItem("hadiya_admin_token");
+    localStorage.removeItem("hadiya_admin_user");
+    const raw = sessionStorage.getItem(USER_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
@@ -16,26 +18,60 @@ function getStoredUser() {
 }
 
 export function AuthProvider({ children }) {
-  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
   const [user, setUser] = useState(() => getStoredUser());
+  const [sessionReady, setSessionReady] = useState(false);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-    setToken(null);
+  const logout = useCallback(async ({ notifyServer = true } = {}) => {
+    if (notifyServer) {
+      try {
+        await portalApi.logout();
+      } catch {
+        // Proceed with local cleanup even if cookie already expired
+      }
+    }
+    sessionStorage.removeItem(USER_KEY);
     setUser(null);
   }, []);
 
   // Listen for 401 session expiration events emitted by the Axios interceptor
   useEffect(() => {
-    const handleExpired = () => logout();
+    const handleExpired = () => logout({ notifyServer: false });
     window.addEventListener("hadiya:auth-expired", handleExpired);
     return () => window.removeEventListener("hadiya:auth-expired", handleExpired);
   }, [logout]);
 
-  // Verify existing stored token against /auth/me on mount so stale sessions clear cleanly
+  const refreshUser = useCallback(async () => {
+    try {
+      const res = await portalApi.getCurrentUser();
+      const verified = res.data?.user;
+      if (verified) {
+        const normalized = {
+          ...verified,
+          office: verified.office || verified.officeName || "Zone Administration",
+        };
+        sessionStorage.setItem(USER_KEY, JSON.stringify(normalized));
+        setUser(normalized);
+        return normalized;
+      }
+    } catch {
+      // Interceptor handles 401 expiration; preserve state on transient errors
+    }
+    return null;
+  }, []);
+
+  // Verify HttpOnly session cookie against /auth/me only on /admin or when a session hint cookie/user exists
   useEffect(() => {
-    if (!token) return;
+    const hasSessionHint =
+      typeof window !== "undefined" &&
+      (window.location.pathname.startsWith("/admin") ||
+        Boolean(sessionStorage.getItem(USER_KEY)) ||
+        document.cookie.includes("hadiya_csrf_token="));
+
+    if (!hasSessionHint) {
+      setSessionReady(true);
+      return undefined;
+    }
+
     let active = true;
     portalApi
       .getCurrentUser()
@@ -47,26 +83,42 @@ export function AuthProvider({ children }) {
             ...verified,
             office: verified.office || verified.officeName || "Zone Administration",
           };
-          localStorage.setItem(USER_KEY, JSON.stringify(normalized));
+          sessionStorage.setItem(USER_KEY, JSON.stringify(normalized));
           setUser(normalized);
         }
       })
       .catch(() => {
-        // 401 is handled by interceptor; ignore transient network failure
+        if (!active) return;
+        sessionStorage.removeItem(USER_KEY);
+        setUser(null);
+      })
+      .finally(() => {
+        if (active) setSessionReady(true);
       });
     return () => {
       active = false;
     };
-  }, [token]);
+  }, []);
+
+  // Keep user permissions & profile synchronized across focus and role permission edits
+  useEffect(() => {
+    if (!user) return undefined;
+    const handleSync = () => {
+      refreshUser();
+    };
+    window.addEventListener("hadiya:permissions-updated", handleSync);
+    window.addEventListener("focus", handleSync);
+    return () => {
+      window.removeEventListener("hadiya:permissions-updated", handleSync);
+      window.removeEventListener("focus", handleSync);
+    };
+  }, [Boolean(user), refreshUser]);
 
   const login = async (email, password) => {
     const response = await portalApi.login(email, password);
-    const { token: nextToken, user: nextUser } = response.data;
+    const { user: nextUser } = response.data;
 
-    localStorage.setItem(TOKEN_KEY, nextToken);
-    localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
-
-    setToken(nextToken);
+    sessionStorage.setItem(USER_KEY, JSON.stringify(nextUser));
     setUser(nextUser);
 
     return nextUser;
@@ -76,7 +128,7 @@ export function AuthProvider({ children }) {
     const response = await portalApi.updateProfile(payload);
     const updatedUser = response.data?.user;
     if (updatedUser) {
-      localStorage.setItem(USER_KEY, JSON.stringify(updatedUser));
+      sessionStorage.setItem(USER_KEY, JSON.stringify(updatedUser));
       setUser(updatedUser);
     }
     return response.data;
@@ -86,11 +138,12 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider
       value={{
         user,
-        token,
-        isAuthenticated: Boolean(token && user),
+        sessionReady,
+        isAuthenticated: Boolean(user),
         login,
         logout,
         updateProfile,
+        refreshUser,
       }}
     >
       {children}

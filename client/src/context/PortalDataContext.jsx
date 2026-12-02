@@ -47,8 +47,23 @@ export function PortalDataProvider({ children }) {
     refreshHomeData();
   }, [refreshHomeData]);
 
+  const updateSettingsLocal = useCallback((newLogoOrSettings) => {
+    setData((prev) => {
+      const currentSettings = prev.settings || {};
+      const nextSettings =
+        typeof newLogoOrSettings === "string"
+          ? { ...currentSettings, logo_url: newLogoOrSettings }
+          : newLogoOrSettings && typeof newLogoOrSettings === "object"
+            ? { ...currentSettings, ...newLogoOrSettings }
+            : currentSettings;
+      return { ...prev, settings: nextSettings };
+    });
+  }, []);
+
   return (
-    <PortalDataContext.Provider value={{ data, loading, error, refreshHomeData }}>
+    <PortalDataContext.Provider
+      value={{ data, loading, error, refreshHomeData, updateSettingsLocal }}
+    >
       {children}
     </PortalDataContext.Provider>
   );
@@ -57,7 +72,13 @@ export function PortalDataProvider({ children }) {
 export function usePortalData() {
   const ctx = useContext(PortalDataContext);
   if (!ctx) {
-    return { data: INITIAL_DATA, loading: false, error: "", refreshHomeData: async () => {} };
+    return {
+      data: INITIAL_DATA,
+      loading: false,
+      error: "",
+      refreshHomeData: async () => {},
+      updateSettingsLocal: () => {},
+    };
   }
   return ctx;
 }
