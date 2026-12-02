@@ -35,8 +35,11 @@ const ALLOWED_ANNOUNCEMENT_KINDS = new Set([
   "DIRECTIVE",
 ]);
 const ALLOWED_AWARD_STATUSES = new Set([
+  "DRAFT",
+  "PUBLISHED",
   "OPEN",
-  "EVALUATING",
+  "CLOSED",
+  "UNDER_EVALUATION",
   "AWARDED",
   "CANCELLED",
 ]);
@@ -52,9 +55,11 @@ const ALLOWED_SERVICE_REQUEST_STATUSES = new Set([
 const ALLOWED_APPOINTMENT_STATUSES = new Set([
   "BOOKED",
   "CHECKED_IN",
+  "IN_SERVICE",
   "COMPLETED",
   "CANCELLED",
   "NO_SHOW",
+  "RESCHEDULED",
 ]);
 const ALLOWED_APPOINTMENT_SLOTS = [
   "08:30-10:00",
@@ -77,9 +82,13 @@ const ALLOWED_VACANCY_STATUSES = new Set([
 const ALLOWED_VACANCY_APP_STATUSES = new Set([
   "SUBMITTED",
   "UNDER_SCREENING",
+  "ELIGIBLE",
+  "DISQUALIFIED",
   "SHORTLISTED",
+  "EXAM",
   "INTERVIEW_SCHEDULED",
   "OFFER_EXTENDED",
+  "SELECTED",
   "HIRED",
   "NOT_SELECTED",
 ]);
@@ -105,6 +114,11 @@ function normalizePhoneDigits(raw) {
     return digits.slice(-9);
   }
   return digits;
+}
+
+function normalizePhoneLast9(raw) {
+  const digits = String(raw || "").replace(/\D/g, "");
+  return digits.length >= 9 ? digits.slice(-9) : null;
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
@@ -190,6 +204,7 @@ module.exports = {
   ALLOWED_VENDOR_CATEGORIES,
   ALLOWED_BID_SUBMISSION_STATUSES,
   normalizePhoneDigits,
+  normalizePhoneLast9,
   isValidEmail,
   isValidOptionalUrl,
   parsePositiveInt,

@@ -1,18 +1,21 @@
+const crypto = require("crypto");
+
 /**
- * Generates a unique, URL-safe slug for `contents` and `departments`.
+ * Generates a unique, URL-safe slug for `contents`, `departments`, and `woredas`.
  */
 function makeSlug(text, withSuffix = true) {
   const base = String(text || "record")
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
+    .replace(/(^-|-$)/g, "")
+    .slice(0, 180);
 
   if (!withSuffix) {
-    return base || `item-${Date.now()}`;
+    return base || `item-${crypto.randomBytes(3).toString("hex")}`;
   }
 
-  const suffix = Date.now().toString().slice(-5);
+  const suffix = crypto.randomBytes(3).toString("hex");
   return `${base || "item"}-${suffix}`;
 }
 

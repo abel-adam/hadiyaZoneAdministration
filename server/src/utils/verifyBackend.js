@@ -47,10 +47,10 @@ async function runVerification() {
     );
 
     // ------------------------------------------------------------------------
-    // CHECK 3: Test Authentication for All 3 Roles (`POST /api/auth/login`)
+    // CHECK 3: Test Authentication for Canonical 3-Role Model (`POST /api/auth/login`)
     // ------------------------------------------------------------------------
     console.log(
-      "3️⃣  Testing Centralized Login for SUPER_ADMIN, EDITOR, and APPROVER...",
+      "3️⃣  Testing Centralized Login for SUPER_ADMIN & Peer COMMUNICATION_OFFICERs...",
     );
     const loginRole = async (email) => {
       const res = await fetch(`${API_BASE}/auth/login`, {
@@ -59,39 +59,44 @@ async function runVerification() {
         body: JSON.stringify({ email, password: "Hadiya@2026" }),
       });
       const json = await res.json();
-      if (!res.ok || !json.token) {
+      if (!res.ok || !json.user) {
         throw new Error(`Login failed for ${email}: ${json.message}`);
       }
+      const rawCookies = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [];
+      const cookieHeader = rawCookies.map((c) => c.split(";")[0]).join("; ");
+      const csrfCookie = rawCookies.find((c) => c.startsWith("hadiya_csrf_token="));
+      const csrfToken = csrfCookie ? decodeURIComponent(csrfCookie.split(";")[0].split("=")[1]) : (json.csrfToken || "");
       console.log(
         `   ✅ Logged in: ${json.user.fullName} [${json.user.role}] -> Redirect: ${json.redirectUrl}`,
       );
-      return json.token;
+      return { cookieHeader, csrfToken };
     };
 
-    const superAdminToken = await loginRole("superadmin@hadiyazone.gov.et");
-    const editorToken = await loginRole("editor@hadiyazone.gov.et");
-    const approverToken = await loginRole("approver@hadiyazone.gov.et");
+    const superAdminSession = await loginRole("superadmin@hadiyazone.gov.et");
+    const commEditorSession = await loginRole("editor@hadiyazone.gov.et");
+    const approverSession = await loginRole("approver@hadiyazone.gov.et");
+    const officerSession = await loginRole("officer@hadiyazone.gov.et");
     console.log("");
 
     // ------------------------------------------------------------------------
-    // CHECK 4: Test RBAC Security (Editor Must Be Blocked from User Management)
+    // CHECK 4: Test RBAC Security (Communication Officer Must Be Blocked from User Management)
     // ------------------------------------------------------------------------
     console.log("4️⃣  Testing RBAC Security Enforcement...");
     const forbiddenRes = await fetch(`${API_BASE}/admin/users`, {
-      headers: { Authorization: `Bearer ${editorToken}` },
+      headers: { Cookie: commEditorSession.cookieHeader },
     });
     if (forbiddenRes.status === 403) {
       console.log(
-        "   ✅ RBAC Passed! Editor was properly blocked (403 Forbidden) from /api/admin/users.",
+        "   ✅ RBAC Passed! Communication Officer was properly blocked (403 Forbidden) from /api/admin/users.",
       );
     } else {
       throw new Error(
-        `RBAC Failure: Editor received status ${forbiddenRes.status} on /api/admin/users`,
+        `RBAC Failure: Communication Officer received status ${forbiddenRes.status} on /api/admin/users`,
       );
     }
 
     const usersRes = await fetch(`${API_BASE}/admin/users`, {
-      headers: { Authorization: `Bearer ${superAdminToken}` },
+      headers: { Cookie: superAdminSession.cookieHeader },
     });
     const usersJson = await usersRes.json();
     console.log(
@@ -99,20 +104,21 @@ async function runVerification() {
     );
 
     // ------------------------------------------------------------------------
-    // CHECK 5: Test 3-Role Content Workflow (Editor Submit -> Approver Publish)
+    // CHECK 5: Test 4-Eyes Workflow & QR Vault Verification
     // ------------------------------------------------------------------------
     console.log(
-      "5️⃣  Testing 3-Role Workflow (Editor -> PENDING_REVIEW -> Approver -> PUBLISHED)...",
+      "5️⃣  Testing 4-Eyes Workflow (COMMUNICATION_OFFICER -> PENDING_REVIEW -> Colleague Peer Approval)...",
     );
     const createRes = await fetch(`${API_BASE}/admin/contents`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${editorToken}`,
+        Cookie: commEditorSession.cookieHeader,
+        "X-CSRF-Token": commEditorSession.csrfToken,
       },
       body: JSON.stringify({
         title: "Verification Test: Hosaena Digital Service Upgrade",
-        summary: "Automated end-to-end workflow test submitted by Editor.",
+        summary: "Automated end-to-end workflow test submitted by Communication Officer.",
         body: "Full article body verifying MySQL insert and status transition.",
         contentType: "NEWS",
         submitForReview: true,
@@ -121,22 +127,23 @@ async function runVerification() {
     const createJson = await createRes.json();
     if (!createRes.ok || createJson.data.status !== "PENDING_REVIEW") {
       throw new Error(
-        `Editor content creation failed: ${JSON.stringify(createJson)}`,
+        `Communication Officer content creation failed: ${JSON.stringify(createJson)}`,
       );
     }
     const createdContentId = createJson.data.id;
     console.log(
-      `   ✅ Editor created News #${createdContentId} with status: ${createJson.data.status}`,
+      `   ✅ Communication Officer created News #${createdContentId} with status: ${createJson.data.status}`,
     );
 
-    // Approver approves and publishes the submission
+    // Colleague Communication Officer approves and publishes the submission
     const reviewRes = await fetch(
       `${API_BASE}/admin/reviews/${createdContentId}/decision`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${approverToken}`,
+          Cookie: approverSession.cookieHeader,
+          "X-CSRF-Token": approverSession.csrfToken,
         },
         body: JSON.stringify({
           decision: "APPROVED",
@@ -147,11 +154,14 @@ async function runVerification() {
     const reviewJson = await reviewRes.json();
     if (!reviewRes.ok || reviewJson.status !== "PUBLISHED") {
       throw new Error(
-        `Approver decision failed: ${JSON.stringify(reviewJson)}`,
+        `Peer approval decision failed: ${JSON.stringify(reviewJson)}`,
       );
     }
     console.log(
-      `   ✅ Approver reviewed News #${createdContentId} -> New status: ${reviewJson.status}\n`,
+      `   ✅ Peer Communication Officer reviewed News #${createdContentId} -> New status: ${reviewJson.status}`,
+    );
+    console.log(
+      `   ✅ Department 3 Officer cookie session verified: ${Boolean(officerSession.cookieHeader)}\n`,
     );
 
     console.log(

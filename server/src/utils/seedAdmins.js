@@ -21,7 +21,7 @@ async function seedInitialSuperAdmin() {
 
     if (!superAdminRoleId) {
       throw new Error(
-        "SUPER_ADMIN role is missing. Please run database/hadiya_zone_administration.sql in MySQL first.",
+        "SUPER_ADMIN role is missing. Please import database/hadiya zone website db.sql in MySQL first.",
       );
     }
 
@@ -50,21 +50,7 @@ async function seedInitialSuperAdmin() {
       );
     }
 
-    // 4. Ensure at least one Department exists
-    const [deptRows] = await pool.execute(`SELECT id FROM departments LIMIT 1`);
-    let defaultDeptId = deptRows[0]?.id || null;
-
-    if (!defaultDeptId) {
-      const [insDept] = await pool.execute(
-        `INSERT INTO departments (office_name, slug, sector_category, head_name, address, phone, email, status)
-         VALUES ('Zone Communication Affairs', 'zone-communication-affairs', 'Administrative Sector',
-                 'W/ro Tigist Lombo', 'Main Administration Plaza, Hosaena', '+251 46 555 2000', 'info@hadiyazone.gov.et', 'ACTIVE')`,
-      );
-      defaultDeptId = insDept.insertId;
-      console.log("✅ Created default department: Zone Communication Affairs");
-    }
-
-    // 5. Check if email or username is already taken before inserting
+    // 4. Check if email or username is already taken before inserting
     const [duplicateRows] = await pool.execute(
       `SELECT id FROM users WHERE email = ? OR username = ? LIMIT 1`,
       [email, username],
@@ -76,13 +62,13 @@ async function seedInitialSuperAdmin() {
       process.exit(0);
     }
 
-    // 6. Hash initial password and insert the initial SUPER_ADMIN
+    // 5. Hash initial password and insert the initial central SUPER_ADMIN (no office slot occupied)
     const passwordHash = await bcrypt.hash(password, 10);
 
     await pool.execute(
       `INSERT INTO users (full_name, username, email, password_hash, role_id, department_id, status)
-       VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE')`,
-      [fullName, username, email, passwordHash, superAdminRoleId, defaultDeptId],
+       VALUES (?, ?, ?, ?, ?, NULL, 'ACTIVE')`,
+      [fullName, username, email, passwordHash, superAdminRoleId],
     );
 
     console.log(`✅ Initialized SUPER_ADMIN account: ${email} (@${username})`);
