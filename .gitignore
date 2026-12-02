@@ -34,3 +34,5 @@ coverage/
 # Uploaded runtime files
 server/uploads/*
 !server/uploads/.gitkeep
+server/private_uploads/*
+!server/private_uploads/.gitkeep
