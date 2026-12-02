@@ -64,11 +64,6 @@ export default function VelocityChart({
               Analytics
             </span>
           </div>
-          <p className="text-xs sm:text-sm text-stone-500 mt-0.5 font-normal">
-            {isCommOfficer
-              ? "Trend of zone news, public notices, events, and initiatives across Hadiya Zone"
-              : "Time-series publishing output & module distribution across Hadiya Zone"}
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -153,6 +148,32 @@ export default function VelocityChart({
       </div>
 
       {/* Modern Combo Bar + Area Spline Chart */}
+      {totalVolume === 0 && (
+        <div className="rounded-2xl border border-stone-200/80 bg-[#FAF8F5] px-4 py-2.5 text-xs text-stone-600 flex items-center justify-between gap-2">
+          <span>
+            No new records were created during the selected{" "}
+            <strong>
+              {timeRange === "7d"
+                ? "7-day"
+                : timeRange === "30d"
+                  ? "30-day"
+                  : timeRange === "1y"
+                    ? "12-month"
+                    : "selected"}
+            </strong>{" "}
+            window.
+          </span>
+          {timeRange !== "all" && (
+            <button
+              type="button"
+              onClick={() => setTimeRange("all")}
+              className="font-semibold text-[#971A28] hover:underline cursor-pointer shrink-0"
+            >
+              View All History →
+            </button>
+          )}
+        </div>
+      )}
       <AreaBarComboChart
         data={velocityChartData}
         height={200}

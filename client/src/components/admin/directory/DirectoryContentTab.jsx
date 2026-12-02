@@ -29,6 +29,8 @@ export default function DirectoryContentTab({
 }) {
   const canAuthor = hasAnyPerm(user, "create_content", "edit_content");
   const canDirectPublish = hasPerm(user, "publish_content");
+  const hasPeerReviewer =
+    Array.isArray(contents) && contents.some((c) => c.has_peer_review_required);
 
   const targetType =
     activeModule === "services"
@@ -66,6 +68,7 @@ export default function DirectoryContentTab({
     // Service fields
     serviceFee: "Free of Charge",
     processingTime: "Same Day",
+    slaHours: 72,
     eligibility: "All residents of Hadiya Zone",
     requiredDocuments: "",
     procedureSteps: "",
@@ -156,7 +159,6 @@ export default function DirectoryContentTab({
             coverImageUrl: filePath,
           }));
         }
-        await onRefresh();
       }
     } catch (err) {
       setModalError(err.response?.data?.message || "Upload failed.");
@@ -184,11 +186,12 @@ export default function DirectoryContentTab({
       coverImageUrl: "",
       serviceFee: "Free of Charge",
       processingTime: "Same Day",
+      slaHours: 72,
       eligibility: "All residents of Hadiya Zone",
       requiredDocuments:
         "1. Valid Resident Kebele ID\n2. Completed Application Form",
       procedureSteps:
-        "Step 1: Submit required documents at Sector Desk\nStep 2: Verification & Approval",
+        "Step 1: Submit required documents at Office Desk\nStep 2: Verification & Approval",
       serviceLocation: "Main Administration Plaza, Hosaena",
       contactPhone: "+251 46 555 2000",
       applicationFormMediaId: null,
@@ -225,6 +228,7 @@ export default function DirectoryContentTab({
       coverImageUrl: item.cover_image_url || "",
       serviceFee: item.service_fee || "Free of Charge",
       processingTime: item.processing_time || "Same Day",
+      slaHours: item.sla_hours || 72,
       eligibility: item.eligibility || "All residents of Hadiya Zone",
       requiredDocuments: item.required_documents || "",
       procedureSteps: item.procedure_steps || "",
@@ -287,18 +291,17 @@ export default function DirectoryContentTab({
         body: contentForm.body.trim(),
         contentType: contentForm.contentType,
         categoryId: contentForm.categoryId || null,
-        departmentId: contentForm.departmentId || offices[0]?.id || null,
+        departmentId: contentForm.departmentId || null,
         woredaId: contentForm.woredaId || null,
         translations: contentForm.translations,
-        responsibleDepartmentId:
-          contentForm.departmentId || offices[0]?.id || null,
+        responsibleDepartmentId: contentForm.departmentId || null,
         coverMediaId: contentForm.coverMediaId || null,
         status: targetStatus,
-        superAdminOverridePublish: targetStatus === "PUBLISHED",
         submitForReview: targetStatus === "PENDING_REVIEW",
         // Service fields
         serviceFee: contentForm.serviceFee,
         processingTime: contentForm.processingTime,
+        slaHours: Number(contentForm.slaHours) || 72,
         eligibility: contentForm.eligibility,
         requiredDocuments: contentForm.requiredDocuments,
         procedureSteps: contentForm.procedureSteps,
@@ -401,16 +404,10 @@ export default function DirectoryContentTab({
 
   return (
     <div className="space-y-5 pb-10">
-      <div className="relative overflow-hidden bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-[0_8px_28px_-12px_rgba(28,25,23,0.08)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="relative z-10">
-          <span className="text-xs font-medium uppercase tracking-wider text-rose-700">
-            Directory &amp; Citizen Resources
-          </span>
-          <h1 className="text-2xl sm:text-[28px] font-normal text-stone-900 mt-1">
-            {headerTitle}
-          </h1>
-          <p className="text-sm text-stone-600 mt-1 font-normal">{headerSubtitle}</p>
-        </div>
+      <div className="bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <h1 className="text-2xl font-semibold text-stone-900 tracking-tight">
+          {headerTitle}
+        </h1>
 
         {canAuthor && (
           <button
@@ -497,18 +494,21 @@ export default function DirectoryContentTab({
                   <th className="py-3.5 px-4">
                     {activeModule === "documents" ? "Attached File" : "Type"}
                   </th>
-                  <th className="py-3.5 px-4">Sector Office</th>
+                  <th className="py-3.5 px-4">Office</th>
                   <th className="py-3.5 px-4">Status</th>
                   <th className="py-3.5 px-5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 text-xs">
                 {moduleItems.map((item) => {
+                  const isLockedPending =
+                    item.status === "PENDING_REVIEW" && hasPeerReviewer;
                   const canEditItem =
-                    canDirectPublish ||
-                    (canAuthor &&
-                      (item.status === "DRAFT" || item.status === "RETURNED") &&
-                      Number(item.created_by) === Number(user?.id));
+                    !isLockedPending &&
+                    (canDirectPublish ||
+                      (canAuthor &&
+                        (item.status === "DRAFT" || item.status === "RETURNED") &&
+                        Number(item.created_by) === Number(user?.id)));
                   return (
                     <tr key={item.id} className="hover:bg-gray-50/80 transition">
                       <td className="py-4 px-5 max-w-md">
@@ -597,9 +597,11 @@ export default function DirectoryContentTab({
                           </>
                         ) : (
                           <span className="text-[11px] text-stone-400 font-normal italic">
-                            {hasPerm(user, "review_content")
-                              ? "Peer Review Queue"
-                              : "Locked"}
+                            {isLockedPending
+                              ? "Locked (Peer Review)"
+                              : hasPerm(user, "review_content")
+                                ? "Peer Review Queue"
+                                : "Locked"}
                           </span>
                         )}
                       </td>
@@ -615,14 +617,14 @@ export default function DirectoryContentTab({
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-gray-200 my-8">
-            <div className="bg-[#141414] text-white px-6 py-4 flex items-center justify-between">
-              <h3 className="text-sm font-extrabold">
+            <div className="border-b border-stone-200 bg-white px-6 py-4 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-stone-900">
                 {editingContent ? "Update Record" : "Create New Record"}
               </h3>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="text-gray-400 hover:text-white"
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -707,7 +709,7 @@ export default function DirectoryContentTab({
 
                 <div className={activeModule === "tourism" ? "sm:col-span-2" : ""}>
                   <label className="block font-bold text-gray-700 mb-1">
-                    Responsible Sector Office
+                    Responsible Office
                   </label>
                   <select
                     value={contentForm.departmentId}
@@ -792,6 +794,24 @@ export default function DirectoryContentTab({
                           setContentForm({
                             ...contentForm,
                             processingTime: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-gray-700 mb-1">
+                        SLA Target (Hours, 4–720)
+                      </label>
+                      <input
+                        type="number"
+                        min={4}
+                        max={720}
+                        value={contentForm.slaHours}
+                        onChange={(e) =>
+                          setContentForm({
+                            ...contentForm,
+                            slaHours: e.target.value,
                           })
                         }
                         className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
@@ -1157,7 +1177,7 @@ export default function DirectoryContentTab({
                   <Send className="w-3.5 h-3.5" />
                   Submit for Peer Review
                 </button>
-                {canDirectPublish && (
+                {canDirectPublish && !hasPeerReviewer ? (
                   <button
                     type="button"
                     disabled={savingContent}
@@ -1171,6 +1191,10 @@ export default function DirectoryContentTab({
                     )}
                     Publish Live Now
                   </button>
+                ) : (
+                  <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl">
+                    4-Eyes Policy Active: Colleague review required before live publish
+                  </span>
                 )}
               </div>
             </div>

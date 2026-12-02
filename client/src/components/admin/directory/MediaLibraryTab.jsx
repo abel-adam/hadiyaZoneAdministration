@@ -136,19 +136,10 @@ export default function MediaLibraryTab({
 
   return (
     <div className="space-y-5 pb-10">
-      <div className="relative overflow-hidden bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-[0_8px_28px_-12px_rgba(28,25,23,0.08)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="relative z-10">
-          <span className="text-xs font-medium uppercase tracking-wider text-rose-700">
-            Files &amp; Repository
-          </span>
-          <h1 className="text-2xl sm:text-[28px] font-normal text-stone-900 mt-1">
-            Central Media &amp; Photo Library ({mediaAssets.length})
-          </h1>
-          <p className="text-sm text-stone-600 mt-1 font-normal">
-            Upload official photographs (Max 5MB) and documents (Max 10MB),
-            manage public gallery visibility, or clean up unused files.
-          </p>
-        </div>
+      <div className="bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <h1 className="text-2xl font-semibold text-stone-900 tracking-tight">
+          Media &amp; Photo Library ({mediaAssets.length})
+        </h1>
 
         <div className="relative z-10 flex flex-wrap items-center gap-2.5 shrink-0">
           <label className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#24211E] hover:bg-[#1A1816] text-white text-sm font-medium cursor-pointer shadow-sm transition">

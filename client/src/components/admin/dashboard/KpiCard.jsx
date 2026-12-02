@@ -74,7 +74,11 @@ export default function KpiCard({
           )}
         </div>
 
-        <p className="text-[13px] text-stone-600 font-normal mt-2">{subtext}</p>
+        {subtext && (
+          <p className="mt-2 text-xs text-stone-500 font-normal line-clamp-2 leading-relaxed">
+            {subtext}
+          </p>
+        )}
       </div>
 
       {typeof progressPercent === "number" ? (
@@ -93,9 +97,9 @@ export default function KpiCard({
           </div>
         </div>
       ) : (
-        <div className="relative z-10 mt-4 pt-3 border-t border-stone-100 flex items-center justify-between text-xs">
-          <span className="text-stone-600 font-normal">{footerLabel}</span>
-          <span className={`px-2.5 py-0.5 rounded-full font-medium ${footerBadgeClass}`}>
+        <div className="relative z-10 mt-4 pt-3 border-t border-stone-100 flex items-center justify-between gap-2 text-xs">
+          <span className="text-stone-600 font-normal truncate">{footerLabel}</span>
+          <span className={`px-2.5 py-0.5 rounded-full font-medium whitespace-nowrap shrink-0 ${footerBadgeClass}`}>
             {footerValue}
           </span>
         </div>

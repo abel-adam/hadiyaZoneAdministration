@@ -139,18 +139,10 @@ export default function WoredasDirectoryTab({ isSuperAdmin = false }) {
 
   return (
     <div className="space-y-5 pb-10">
-      <div className="relative overflow-hidden bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-[0_8px_28px_-12px_rgba(28,25,23,0.08)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="relative z-10">
-          <span className="text-xs font-medium uppercase tracking-wider text-rose-700">
-            Sub-Zone Administrative Structure
-          </span>
-          <h1 className="text-2xl sm:text-[28px] font-normal text-stone-900 mt-1">
-            Hadiya Zone Woredas &amp; City Administrations ({woredas.length})
-          </h1>
-          <p className="text-sm text-stone-600 mt-1 font-normal">
-            Manage woreda contacts, executive administrators, population baselines, and municipal directories.
-          </p>
-        </div>
+      <div className="bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <h1 className="text-2xl font-semibold text-stone-900 tracking-tight">
+          Hadiya Zone Woredas &amp; City Administrations ({woredas.length})
+        </h1>
 
         {isSuperAdmin && (
           <button
@@ -195,7 +187,7 @@ export default function WoredasDirectoryTab({ isSuperAdmin = false }) {
           {[
             { id: "ALL", label: "All" },
             { id: "CITY_ADMIN", label: "City Administrations" },
-            { id: "WOREDA", label: "Rural Woredas" },
+            { id: "WOREDA", label: "Woredas" },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -302,14 +294,14 @@ export default function WoredasDirectoryTab({ isSuperAdmin = false }) {
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-xl w-full overflow-hidden shadow-2xl border border-gray-200 my-8">
-            <div className="bg-[#141414] text-white px-6 py-4 flex items-center justify-between">
-              <h3 className="text-sm font-extrabold">
+            <div className="border-b border-stone-200 bg-white px-6 py-4 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-stone-900">
                 {editing ? `Update ${editing.name}` : "Add Woreda or City Administration"}
               </h3>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="text-gray-400 hover:text-white cursor-pointer"
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -345,7 +337,7 @@ export default function WoredasDirectoryTab({ isSuperAdmin = false }) {
                     onChange={(e) => setForm({ ...form, woredaType: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
                   >
-                    <option value="WOREDA">Rural Woreda</option>
+                    <option value="WOREDA">Woreda</option>
                     <option value="CITY_ADMIN">City Administration</option>
                   </select>
                 </div>

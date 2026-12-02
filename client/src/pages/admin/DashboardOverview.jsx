@@ -2,92 +2,159 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Plus,
   Settings,
-  Loader2,
   RefreshCw,
-  TrendingUp,
   Clock,
   ShieldCheck,
   CheckCircle2,
   FileText,
-  Newspaper,
-  Megaphone,
-  Sparkles,
   Building2,
   Users,
   MessageSquare,
-  Activity,
+  RotateCcw,
+  Image as ImageIcon,
+  Layers,
+  Compass,
+  FileCheck2,
+  CalendarClock,
+  AlertTriangle,
+  Printer,
+  Download,
+  ShieldAlert,
 } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { portalApi } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import ScheduleCalendar from "../../components/common/ScheduleCalendar";
+import { getTodayLocalDateStr } from "../../utils/dateSchedule";
+import { exportToCsv, printExecutiveReport } from "../../utils/exportReport";
+import KpiCard, {
+  containerVariants,
+  cardVariants,
+} from "../../components/admin/dashboard/KpiCard";
+import VelocityChart from "../../components/admin/dashboard/VelocityChart";
+import { AreaBarComboChart } from "../../components/admin/dashboard/AnalyticsCharts";
+import {
+  CommActionQueueCard,
+  CommDirectoryShortcutsCard,
+  CommEditorialAnalyticsCard,
+  SuperAdminOperationsCard,
+  SuperAdminDeptPerformanceCard,
+  ResetRequestsOverviewCard,
+  BottomActivityRow,
+  formatRoleLabel,
+  formatStatusText,
+} from "../../components/admin/dashboard/DashboardPanels";
+import WoredaScorecardPanel from "../../features/dashboard/WoredaScorecardPanel";
 
-const containerVariants = {
-  hidden: { opacity: 0 },
-  visible: {
-    opacity: 1,
-    transition: {
-      staggerChildren: 0.06,
-    },
+const DOC_FILE_TYPES = new Set(["PDF", "DOC", "DOCX", "XLS", "XLSX"]);
+
+const ROLE_HERO_CONFIG = {
+  SUPER_ADMIN: {
+    consoleLabel: "System Administration Console",
+    title: "System Overview",
+    subtitle:
+      "Monitor platform performance, IT security, user roles, and department delivery across Hadiya Zone.",
+  },
+  COMMUNICATION_OFFICER: {
+    consoleLabel: "Zone Communication Affairs",
+    title: "Communication Overview",
+    subtitle:
+      "Publish official news, notices, events, and initiatives, peer-review colleague submissions, and manage public media.",
+  },
+  DEPARTMENT_OFFICER: {
+    consoleLabel: "Department Service & Case Worker Desk",
+    title: "Department Desk Overview",
+    subtitle:
+      "Process citizen e-service applications, verify scanned documents, check in Hosaena office appointments, and answer department inquiries.",
   },
 };
 
-const cardVariants = {
-  hidden: { opacity: 0, y: 16 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1] },
-  },
-};
+function isReviewOrSubmissionAudit(log) {
+  const action = (log?.action || "").toLowerCase();
+  return (
+    action.includes("review decision") ||
+    action.includes("submitted") ||
+    action.includes("resubmitted") ||
+    action.includes("publish")
+  );
+}
 
 /**
- * Enterprise Dashboard Overview (`DashboardOverview.jsx`)
- * Warm, organic rounded-3xl card system over #F8F7F5 with zero blue colors,
- * 1Y yearly timeframe analytics, and full Framer Motion animations.
+ * Role-Aware Dashboard Overview (`DashboardOverview.jsx`)
+ * Renders dedicated overviews, KPI cards, analytics, and shortcuts aligned
+ * to the signed-in role (`SUPER_ADMIN`, `COMMUNICATION_OFFICER`, `DEPARTMENT_OFFICER`).
  */
 export default function DashboardOverview({ onNavigateTab }) {
   const { user } = useAuth();
+  const role = user?.role || "SUPER_ADMIN";
+  const isSuperAdmin = role === "SUPER_ADMIN";
+  const isCommOfficer = role === "COMMUNICATION_OFFICER";
+  const isOfficer = role === "DEPARTMENT_OFFICER";
 
   const [loading, setLoading] = useState(true);
+  const [overviewStats, setOverviewStats] = useState(null);
+  const [selectedScheduleDate, setSelectedScheduleDate] = useState(getTodayLocalDateStr);
   const [contents, setContents] = useState([]);
   const [offices, setOffices] = useState([]);
   const [usersList, setUsersList] = useState([]);
   const [feedbackList, setFeedbackList] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
-  const [timeRange, setTimeRange] = useState("30d"); // '7d' | '30d' | '1y' | 'all'
+  const [mediaAssets, setMediaAssets] = useState([]);
+  const [serviceRequestsList, setServiceRequestsList] = useState([]);
+  const [appointmentsList, setAppointmentsList] = useState([]);
+  const [resetRequests, setResetRequests] = useState([]);
+  const [timeRange, setTimeRange] = useState("30d");
   const [chartMetric, setChartMetric] = useState("ALL");
-  const [hoveredDataPoint, setHoveredDataPoint] = useState(null);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState(new Date());
 
   const fetchDashboardData = useCallback(async () => {
     setLoading(true);
     try {
-      const isSuperAdmin = user?.role === "SUPER_ADMIN";
-      const canViewAudit = isSuperAdmin || user?.role === "APPROVER";
+      const currentRole = user?.role;
+      const superAdmin = currentRole === "SUPER_ADMIN";
+      const commOfficer = currentRole === "COMMUNICATION_OFFICER";
+      const officer = currentRole === "DEPARTMENT_OFFICER";
+
       const results = await Promise.allSettled([
-        portalApi.getAdminContents(),
-        portalApi.getOffices(),
-        isSuperAdmin ? portalApi.getUsers() : Promise.resolve({ data: { data: [] } }),
-        isSuperAdmin ? portalApi.getFeedbackList() : Promise.resolve({ data: { data: [] } }),
-        canViewAudit ? portalApi.getAuditLogs() : Promise.resolve({ data: { data: [] } }),
+        portalApi.getAdminOverviewStats(),
+        commOfficer
+          ? portalApi.getAdminContents()
+          : Promise.resolve({ data: { data: [] } }),
+        superAdmin || commOfficer
+          ? portalApi.getOffices()
+          : Promise.resolve({ data: { data: [] } }),
+        superAdmin
+          ? portalApi.getUsers()
+          : Promise.resolve({ data: { data: [] } }),
+        officer
+          ? portalApi.getFeedbackList({ limit: 50 })
+          : Promise.resolve({ data: { data: [] } }),
+        superAdmin || commOfficer
+          ? portalApi.getAuditLogs({ limit: 40 })
+          : Promise.resolve({ data: { data: [] } }),
+        commOfficer
+          ? portalApi.getMediaLibrary()
+          : Promise.resolve({ data: { data: [] } }),
+        officer
+          ? portalApi.getAdminServiceRequests({ limit: 15 })
+          : Promise.resolve({ data: { data: [] } }),
+        officer
+          ? portalApi.getAdminAppointments({ limit: 15 })
+          : Promise.resolve({ data: { data: [] } }),
+        superAdmin
+          ? portalApi.getPasswordResetRequests()
+          : Promise.resolve({ data: { data: [] } }),
       ]);
 
-      if (results[0].status === "fulfilled") {
-        setContents(results[0].value.data?.data || []);
-      }
-      if (results[1].status === "fulfilled") {
-        setOffices(results[1].value.data?.data || []);
-      }
-      if (results[2].status === "fulfilled") {
-        setUsersList(results[2].value.data?.data || []);
-      }
-      if (results[3].status === "fulfilled") {
-        setFeedbackList(results[3].value.data?.data || []);
-      }
-      if (results[4].status === "fulfilled") {
-        setAuditLogs(results[4].value.data?.data || []);
-      }
-      setLastRefreshedAt(new Date());
+      if (results[0].status === "fulfilled") setOverviewStats(results[0].value.data?.data || null);
+      if (results[1].status === "fulfilled") setContents(results[1].value.data?.data || []);
+      if (results[2].status === "fulfilled") setOffices(results[2].value.data?.data || []);
+      if (results[3].status === "fulfilled") setUsersList(results[3].value.data?.data || []);
+      if (results[4].status === "fulfilled") setFeedbackList(results[4].value.data?.data || []);
+      if (results[5].status === "fulfilled") setAuditLogs(results[5].value.data?.data || []);
+      if (results[6].status === "fulfilled") setMediaAssets(results[6].value.data?.data || []);
+      if (results[7].status === "fulfilled") setServiceRequestsList(results[7].value.data?.data || []);
+      if (results[8].status === "fulfilled") setAppointmentsList(results[8].value.data?.data || []);
+      if (results[9].status === "fulfilled") setResetRequests(results[9].value.data?.data || []);
     } catch (err) {
       console.error("Error loading dashboard metrics:", err);
     } finally {
@@ -96,178 +163,181 @@ export default function DashboardOverview({ onNavigateTab }) {
   }, [user?.role]);
 
   useEffect(() => {
+    setChartMetric("ALL");
     fetchDashboardData();
   }, [fetchDashboardData]);
 
-  // Derived metrics
-  const activeUsersCount = useMemo(
-    () => usersList.filter((u) => u.status === "ACTIVE").length || usersList.length,
-    [usersList]
-  );
-  const publishedItems = useMemo(
-    () => contents.filter((c) => c.status === "PUBLISHED"),
-    [contents]
-  );
-  const pendingItems = useMemo(
-    () => contents.filter((c) => c.status === "PENDING_REVIEW"),
-    [contents]
-  );
-  const draftItems = useMemo(
-    () => contents.filter((c) => c.status === "DRAFT"),
-    [contents]
+  const scopedContents = contents;
+
+  const commMediaAssets = useMemo(
+    () => (isCommOfficer ? mediaAssets : []),
+    [mediaAssets, isCommOfficer],
   );
 
-  const newsCount = useMemo(
-    () => contents.filter((c) => c.content_type === "NEWS").length,
-    [contents]
+  const imageAssetsCount = useMemo(
+    () =>
+      commMediaAssets.filter(
+        (m) => !DOC_FILE_TYPES.has((m.file_type || "").toUpperCase()),
+      ).length,
+    [commMediaAssets],
   );
-  const noticeCount = useMemo(
-    () => contents.filter((c) => c.content_type === "ANNOUNCEMENT").length,
-    [contents]
+  const docAssetsCount = commMediaAssets.length - imageAssetsCount;
+
+  const singleOfficerMode = Boolean(overviewStats?.commWorkflow?.singleOfficerMode);
+  const publishedItems = useMemo(() => scopedContents.filter((c) => c.status === "PUBLISHED"), [scopedContents]);
+  const pendingItems = useMemo(() => scopedContents.filter((c) => c.status === "PENDING_REVIEW"), [scopedContents]);
+  const actionablePendingItems = useMemo(
+    () =>
+      pendingItems.filter(
+        (c) => singleOfficerMode || !c.created_by || Number(c.created_by) !== Number(user?.id),
+      ),
+    [pendingItems, singleOfficerMode, user?.id],
   );
-  const eventCount = useMemo(
-    () => contents.filter((c) => c.content_type === "EVENT").length,
-    [contents]
+  const draftItems = useMemo(() => scopedContents.filter((c) => c.status === "DRAFT"), [scopedContents]);
+  const myDraftItems = useMemo(
+    () => draftItems.filter((c) => Number(c.created_by) === Number(user?.id)),
+    [draftItems, user?.id],
   );
-  const initiativeCount = useMemo(
-    () => contents.filter((c) => c.content_type === "INITIATIVE").length,
-    [contents]
+  const returnedItems = useMemo(() => scopedContents.filter((c) => c.status === "RETURNED"), [scopedContents]);
+  const myReturnedItems = useMemo(
+    () => returnedItems.filter((c) => Number(c.created_by) === Number(user?.id)),
+    [returnedItems, user?.id],
   );
+
+  const newsCount = useMemo(() => scopedContents.filter((c) => c.content_type === "NEWS").length, [scopedContents]);
+  const noticeCount = useMemo(() => scopedContents.filter((c) => c.content_type === "ANNOUNCEMENT").length, [scopedContents]);
+  const eventCount = useMemo(() => scopedContents.filter((c) => c.content_type === "EVENT").length, [scopedContents]);
+  const initiativeCount = useMemo(() => scopedContents.filter((c) => c.content_type === "INITIATIVE").length, [scopedContents]);
+  const serviceCount = useMemo(() => scopedContents.filter((c) => c.content_type === "SERVICE").length, [scopedContents]);
+  const tourismCount = useMemo(
+    () => scopedContents.filter((c) => c.content_type === "TOURISM" || c.content_type === "CULTURE").length,
+    [scopedContents],
+  );
+  const documentCount = useMemo(() => scopedContents.filter((c) => c.content_type === "DOCUMENT").length, [scopedContents]);
+
+  const pendingNewsCount = useMemo(() => actionablePendingItems.filter((c) => c.content_type === "NEWS").length, [actionablePendingItems]);
+  const pendingNoticeCount = useMemo(() => actionablePendingItems.filter((c) => c.content_type === "ANNOUNCEMENT").length, [actionablePendingItems]);
+  const pendingOtherCount = actionablePendingItems.length - pendingNewsCount - pendingNoticeCount;
+
+  const activeUsersCount = useMemo(() => usersList.filter((u) => u.status === "ACTIVE").length || usersList.length, [usersList]);
   const officesCount = offices.length;
-
-  const unreadFeedbackCount = useMemo(
-    () => feedbackList.filter((f) => f.status === "NEW").length,
-    [feedbackList]
-  );
+  const activeOfficesCount = useMemo(() => offices.filter((o) => o.status === "ACTIVE").length, [offices]);
+  const unreadFeedbackCount = useMemo(() => feedbackList.filter((f) => f.status === "NEW").length, [feedbackList]);
   const resolvedFeedbackCount = useMemo(
     () =>
       feedbackList.filter((f) =>
         ["RESPONDED", "CLOSED", "REVIEWED", "ARCHIVED"].includes(f.status),
       ).length,
-    [feedbackList]
+    [feedbackList],
   );
 
-  const approvalRatePercent = useMemo(() => {
-    const totalDecisions = publishedItems.length + pendingItems.length;
-    if (totalDecisions === 0) return 100;
-    return Math.round((publishedItems.length / totalDecisions) * 100);
-  }, [publishedItems.length, pendingItems.length]);
+  const commReviewLogs = useMemo(() => auditLogs.filter(isReviewOrSubmissionAudit), [auditLogs]);
 
   const typeDistribution = useMemo(() => {
+    const bt = overviewStats?.contentStats?.byType;
     const items = [
       {
         label: "News Articles",
-        count: newsCount,
+        count: bt ? Number(bt.NEWS || 0) : newsCount,
         type: "news",
         bg: "bg-gradient-to-r from-rose-500 to-red-600",
       },
       {
         label: "Notices & Bids",
-        count: noticeCount,
+        count: bt ? Number(bt.ANNOUNCEMENT || 0) : noticeCount,
         type: "announcements",
         bg: "bg-gradient-to-r from-amber-500 to-orange-500",
       },
       {
         label: "Public Events",
-        count: eventCount,
+        count: bt ? Number(bt.EVENT || 0) : eventCount,
         type: "events",
         bg: "bg-gradient-to-r from-emerald-500 to-teal-500",
       },
       {
         label: "Initiatives",
-        count: initiativeCount,
+        count: bt ? Number(bt.INITIATIVE || 0) : initiativeCount,
         type: "initiatives",
         bg: "bg-gradient-to-r from-stone-600 to-stone-800",
       },
     ];
-
     const total = items.reduce((a, b) => a + b.count, 0) || 1;
     return items.map((i) => ({
       ...i,
       percentage: Math.round((i.count / total) * 100),
     }));
-  }, [newsCount, noticeCount, eventCount, initiativeCount]);
+  }, [newsCount, noticeCount, eventCount, initiativeCount, overviewStats]);
 
-  // Velocity chart series supporting 7d, 30d, 1y (12 months), and all
   const velocityChartData = useMemo(() => {
     const now = new Date();
-    const sourceContents =
-      chartMetric === "ALL"
-        ? contents
-        : contents.filter((c) => c.content_type === chartMetric);
+    const sqlSeries = Array.isArray(overviewStats?.contentStats?.velocitySeries)
+      ? overviewStats.contentStats.velocitySeries
+      : null;
 
-    // 1 Year view: 12 monthly buckets
+    // Normalize both SQL velocitySeries and raw scopedContents into { dateStr, count }
+    const normalizedEntries = sqlSeries
+      ? sqlSeries
+          .filter((row) => {
+            if (chartMetric === "ALL") return true;
+            if (chartMetric === "TOURISM") {
+              return row.contentType === "TOURISM" || row.contentType === "CULTURE";
+            }
+            return row.contentType === chartMetric;
+          })
+          .map((row) => ({ dateStr: row.dateStr, count: Number(row.count || 0) }))
+      : (chartMetric === "ALL"
+          ? scopedContents
+          : chartMetric === "TOURISM"
+            ? scopedContents.filter((c) => c.content_type === "TOURISM" || c.content_type === "CULTURE")
+            : scopedContents.filter((c) => c.content_type === chartMetric)
+        )
+          .filter((c) => c.created_at)
+          .map((c) => ({
+            dateStr: new Date(c.created_at).toISOString().split("T")[0],
+            count: 1,
+          }));
+
     if (timeRange === "1y") {
       const months = [];
       for (let i = 11; i >= 0; i--) {
         const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
         const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
         const label = d.toLocaleDateString("en-US", { month: "short" });
-        const count = sourceContents.filter((c) => {
-          if (!c.created_at) return false;
-          const cd = new Date(c.created_at);
-          const cym = `${cd.getFullYear()}-${String(cd.getMonth() + 1).padStart(2, "0")}`;
-          return cym === ym;
-        }).length;
+        const count = normalizedEntries
+          .filter((e) => String(e.dateStr || "").startsWith(ym))
+          .reduce((sum, e) => sum + e.count, 0);
         months.push({ date: ym, label, count });
       }
       return months;
     }
 
-    // All-time view: group by month or day across all records
     if (timeRange === "all") {
       const grouped = {};
-      const sorted = [...sourceContents]
-        .filter((c) => c.created_at)
-        .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-
-      sorted.forEach((c) => {
-        const d = new Date(c.created_at);
-        const key = `${d.toLocaleDateString("en-US", { month: "short" })} '${String(d.getFullYear()).slice(-2)}`;
-        grouped[key] = (grouped[key] || 0) + 1;
-      });
-
+      [...normalizedEntries]
+        .sort((a, b) => String(a.dateStr).localeCompare(String(b.dateStr)))
+        .forEach((e) => {
+          const d = new Date(`${e.dateStr}T12:00:00Z`);
+          if (Number.isNaN(d.getTime())) return;
+          const key = `${d.toLocaleDateString("en-US", { month: "short" })} '${String(d.getFullYear()).slice(-2)}`;
+          grouped[key] = (grouped[key] || 0) + e.count;
+        });
       const entries = Object.entries(grouped).slice(-12);
       if (entries.length >= 2) {
         return entries.map(([label, count]) => ({ label, count }));
       }
     }
 
-    // 7d or 30d daily buckets
     const days = timeRange === "7d" ? 7 : 30;
     const points = [];
     for (let i = days - 1; i >= 0; i--) {
       const d = new Date(now);
       d.setDate(d.getDate() - i);
       const dateStr = d.toISOString().split("T")[0];
-      const label = d.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-      });
-
-      const count = sourceContents.filter((c) => {
-        if (!c.created_at) return false;
-        const cDate = new Date(c.created_at).toISOString().split("T")[0];
-        return cDate === dateStr;
-      }).length;
-
+      const label = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const count = normalizedEntries
+        .filter((e) => e.dateStr === dateStr)
+        .reduce((sum, e) => sum + e.count, 0);
       points.push({ date: dateStr, label, count });
-    }
-
-    const totalCount = points.reduce((a, b) => a + b.count, 0);
-    if (totalCount === 0 && sourceContents.length > 0) {
-      const groupedByDate = {};
-      sourceContents.forEach((c) => {
-        const m = c.created_at
-          ? new Date(c.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })
-          : "Archive";
-        groupedByDate[m] = (groupedByDate[m] || 0) + 1;
-      });
-
-      return Object.entries(groupedByDate).slice(-8).map(([label, count]) => ({
-        label,
-        count,
-      }));
     }
 
     if (points.length > 14) {
@@ -275,78 +345,462 @@ export default function DashboardOverview({ onNavigateTab }) {
       const sampled = [];
       for (let i = 0; i < points.length; i += step) {
         const slice = points.slice(i, i + step);
-        const sum = slice.reduce((a, b) => a + b.count, 0);
+        const firstLabel = slice[0].label;
+        const lastLabel = slice[slice.length - 1]?.label;
+        const bucketLabel =
+          slice.length > 1 && lastLabel && lastLabel !== firstLabel
+            ? `${firstLabel}–${lastLabel.split(" ").pop()}`
+            : firstLabel;
         sampled.push({
-          label: slice[0].label,
-          count: sum,
+          label: bucketLabel,
+          count: slice.reduce((a, b) => a + b.count, 0),
         });
       }
       return sampled;
     }
 
     return points;
-  }, [contents, timeRange, chartMetric]);
+  }, [scopedContents, overviewStats, timeRange, chartMetric]);
 
-  const officeContributions = useMemo(() => {
-    const counts = {};
-    contents.forEach((c) => {
-      const officeName = c.office_name || "Zone Communication Affairs";
-      counts[officeName] = (counts[officeName] || 0) + 1;
-    });
+  const heroConfig = ROLE_HERO_CONFIG[role] || ROLE_HERO_CONFIG.SUPER_ADMIN;
 
-    const sorted = Object.entries(counts)
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count);
+  const scheduleEvents = useMemo(
+    () => (Array.isArray(overviewStats?.upcomingSchedule) ? overviewStats.upcomingSchedule : []),
+    [overviewStats]
+  );
 
-    if (sorted.length === 0 && offices.length > 0) {
-      return offices.slice(0, 5).map((o) => ({
-        name: o.office_name,
-        count: 0,
-      }));
+  const selectedDayAgenda = useMemo(
+    () => scheduleEvents.filter((ev) => String(ev.dateStr || "").slice(0, 10) === selectedScheduleDate),
+    [scheduleEvents, selectedScheduleDate]
+  );
+
+  const handleExportExecutiveCsv = useCallback(() => {
+    const cs = overviewStats?.contentStats || {};
+    const ea = cs.editorialAnalytics || {};
+    const sr = overviewStats?.serviceRequests || {};
+    const ap = overviewStats?.appointments || {};
+    const vc = overviewStats?.vacancies || {};
+    const pr = overviewStats?.procurement || {};
+    const fb = overviewStats?.feedback || {};
+    const us = overviewStats?.users || {};
+    const of = overviewStats?.offices || {};
+    const wd = overviewStats?.woredas || {};
+
+    let rows = [];
+    if (isOfficer) {
+      rows = [
+        {
+          metric: "E-Service Requests (Pending / Total)",
+          value: `${sr.pending ?? 0} / ${sr.total ?? serviceRequestsList.length}`,
+          details: `Completed: ${sr.completed ?? 0} | Overdue SLA: ${sr.overdueCount ?? 0} | Avg Resolution: ${sr.avgResolutionHours !== null && sr.avgResolutionHours !== undefined ? `${sr.avgResolutionHours}h` : "N/A"}`,
+        },
+        {
+          metric: "Office Appointments (Active / Today)",
+          value: `${ap.active ?? 0} / ${ap.todayCount ?? 0}`,
+          details: `Total logged: ${ap.total ?? appointmentsList.length}`,
+        },
+        {
+          metric: "Citizen Inquiries (Open / Overdue 72h SLA)",
+          value: `${fb.open ?? 0} / ${fb.overdueSla ?? 0}`,
+          details: `Unread: ${fb.unread ?? unreadFeedbackCount} | Responded: ${fb.responded ?? resolvedFeedbackCount}`,
+        },
+        {
+          metric: "Job Vacancies (Open / Unscreened Applicants)",
+          value: `${vc.openCount ?? 0} / ${vc.unscreenedApps ?? 0}`,
+          details: `Total Applications: ${vc.applicationsTotal ?? 0} | Interviews Scheduled: ${vc.interviewsScheduled ?? 0}`,
+        },
+        {
+          metric: "Procurement (Open Tenders / Queued Bids)",
+          value: `${pr.openTenders ?? 0} / ${pr.unreviewedBids ?? 0}`,
+          details: `Total Bids: ${pr.bidsTotal ?? 0} | Awarded: ${pr.awardedBids ?? 0}`,
+        },
+      ];
+    } else if (isCommOfficer) {
+      rows = [
+        { metric: "Published Live Content", value: cs.published ?? publishedItems.length, details: `Total CMS records: ${cs.total ?? scopedContents.length}` },
+        { metric: "Peer Review Queue (Actionable)", value: cs.pendingReview ?? actionablePendingItems.length, details: `All pending in workflow: ${cs.pendingTotal ?? pendingItems.length}` },
+        { metric: "My Drafts & Returned", value: (cs.myDrafts ?? myDraftItems.length) + (cs.myReturned ?? myReturnedItems.length), details: `Drafts: ${cs.myDrafts ?? myDraftItems.length} | Returned: ${cs.myReturned ?? myReturnedItems.length}` },
+        { metric: "Media Repository", value: commMediaAssets.length, details: `Photos: ${imageAssetsCount} | Documents: ${docAssetsCount}` },
+        { metric: "Editorial Turnaround & Approval Rate", value: `${ea.avgTurnaroundHours ?? "N/A"}h / ${ea.approvalRatePercent ?? "N/A"}%`, details: `Amharic: ${ea.amTranslatedCount ?? 0}/${ea.publishedTotal ?? 0} | Hadiyyisa: ${ea.hdyTranslatedCount ?? 0}/${ea.publishedTotal ?? 0}` },
+      ];
+    } else {
+      rows = [
+        { metric: "Staff Administrators (Active / Total)", value: `${us.active ?? activeUsersCount} / ${us.total ?? usersList.length}`, details: `Pending password resets: ${us.pendingPasswordResets ?? 0}` },
+        { metric: "Active Government Offices & Woredas", value: `${of.active ?? activeOfficesCount} Offices / ${wd.active ?? 0} Woredas`, details: `Registered Offices: ${of.total ?? officesCount}` },
+        { metric: "Audit Events (Total / Last 24h)", value: `${overviewStats?.auditLogsCount ?? auditLogs.length} / ${overviewStats?.auditLast24hCount ?? 0}`, details: `System SLA Overdue Inquiries: ${fb.overdueSla ?? 0}` },
+        { metric: "Published Content", value: cs.published ?? 0, details: `Total CMS items: ${cs.total ?? 0} | Pending review: ${cs.pendingTotal ?? cs.pendingReview ?? 0}` },
+        { metric: "E-Service Requests (Pending / Total)", value: `${sr.pending ?? 0} / ${sr.total ?? 0}`, details: `Completed: ${sr.completed ?? 0} | Overdue SLA: ${sr.overdueCount ?? 0}` },
+        { metric: "Appointments (Active / Today)", value: `${ap.active ?? 0} / ${ap.todayCount ?? 0}`, details: `Total logged: ${ap.total ?? 0}` },
+        { metric: "Vacancies (Open / Unscreened Applicants)", value: `${vc.openCount ?? 0} / ${vc.unscreenedApps ?? 0}`, details: `Interviews scheduled: ${vc.interviewsScheduled ?? 0}` },
+        { metric: "Procurement (Open Tenders / Unreviewed Bids)", value: `${pr.openTenders ?? 0} / ${pr.unreviewedBids ?? 0}`, details: `Awarded: ${pr.awardedBids ?? 0}` },
+      ];
     }
 
-    return sorted.slice(0, 5);
-  }, [contents, offices]);
+    exportToCsv(
+      `hadiya-${isOfficer ? "department" : isCommOfficer ? "communication" : "executive"}-summary-${getTodayLocalDateStr()}.csv`,
+      [
+        { label: "Metric", key: "metric" },
+        { label: "Count / Ratio", key: "value" },
+        { label: "Operational Details", key: "details" },
+      ],
+      rows
+    );
+  }, [
+    isOfficer,
+    isCommOfficer,
+    overviewStats,
+    serviceRequestsList.length,
+    appointmentsList.length,
+    unreadFeedbackCount,
+    resolvedFeedbackCount,
+    publishedItems.length,
+    scopedContents.length,
+    actionablePendingItems.length,
+    pendingItems.length,
+    myDraftItems.length,
+    myReturnedItems.length,
+    commMediaAssets.length,
+    imageAssetsCount,
+    docAssetsCount,
+    activeUsersCount,
+    usersList.length,
+    activeOfficesCount,
+    officesCount,
+    auditLogs.length,
+  ]);
 
-  const maxContribution = useMemo(() => {
-    return Math.max(...officeContributions.map((o) => o.count), 1);
-  }, [officeContributions]);
+  const kpiCards = useMemo(() => {
+    if (isOfficer) {
+      const srStats = overviewStats?.serviceRequests;
+      const apStats = overviewStats?.appointments;
+      const fbStats = overviewStats?.feedback;
 
-  const maxChartVal = useMemo(() => {
-    return Math.max(...velocityChartData.map((d) => d.count), 4);
-  }, [velocityChartData]);
+      const totalSrv = srStats ? srStats.total : serviceRequestsList.length;
+      const pendingSrv = srStats
+        ? srStats.pending
+        : serviceRequestsList.filter((r) => ["SUBMITTED", "UNDER_VERIFICATION"].includes(r.status)).length;
+      const readyOrCompleted = srStats
+        ? srStats.completed
+        : serviceRequestsList.filter((r) => ["APPROVED", "READY_FOR_PICKUP", "COMPLETED"].includes(r.status)).length;
+      const activeAppts = apStats
+        ? apStats.active
+        : appointmentsList.filter((a) => ["BOOKED", "CHECKED_IN"].includes(a.status)).length;
+      const totalAppts = apStats ? apStats.total : appointmentsList.length;
+      const todayAppts = apStats ? apStats.todayCount : 0;
+      const openFb = fbStats
+        ? fbStats.open
+        : feedbackList.filter((f) => ["NEW", "UNDER_REVIEW"].includes(f.status)).length;
+      const totalFb = fbStats ? fbStats.total : feedbackList.length;
+      const overdueFb = fbStats ? fbStats.overdueSla : 0;
 
-  const roleConsoleLabel =
-    user?.role === "APPROVER"
-      ? "Content Approval Console"
-      : user?.role === "EDITOR"
-        ? "Editorial Console"
-        : "System Administration Console";
+      return [
+        {
+          id: "officer-pending",
+          label: "New & Verifying Requests",
+          value: pendingSrv,
+          icon: FileCheck2,
+          badgeText: `${totalSrv} Total`,
+          badgeClass: pendingSrv > 0 ? "bg-rose-100 text-rose-800 border-rose-300" : "bg-emerald-100 text-emerald-800 border-emerald-300",
+          subtext: "Submitted citizen e-service applications awaiting review",
+          footerLabel: "Department Queue",
+          footerValue: "Inspect Requests →",
+          footerBadgeClass: "bg-rose-100 text-rose-800",
+          cardThemeClass: "border-rose-200 hover:border-rose-400",
+          iconBgClass: "bg-gradient-to-br from-rose-600 to-red-700 text-white",
+          onClick: () => onNavigateTab && onNavigateTab("service-requests"),
+        },
+        {
+          id: "officer-ready",
+          label: "Approved & Completed",
+          value: readyOrCompleted,
+          icon: CheckCircle2,
+          badgeText: "Processed",
+          badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
+          subtext: "Applications approved, ready for pickup, or finalized",
+          footerLabel: "Service Delivery",
+          footerValue: "View Queue →",
+          footerBadgeClass: "bg-emerald-100 text-emerald-800",
+          cardThemeClass: "border-emerald-200 hover:border-emerald-400",
+          iconBgClass: "bg-gradient-to-br from-emerald-600 to-teal-700 text-white",
+          onClick: () => onNavigateTab && onNavigateTab("service-requests"),
+        },
+        {
+          id: "officer-appts",
+          label: "Upcoming Appointments",
+          value: activeAppts,
+          icon: CalendarClock,
+          badgeText: todayAppts > 0 ? `${todayAppts} Today` : `${totalAppts} Logged`,
+          badgeClass: "bg-amber-100 text-amber-800 border-amber-300",
+          subtext: "Booked & checked-in Hosaena desk visitor time slots",
+          footerLabel: "Visit Schedule",
+          footerValue: "Appointments →",
+          footerBadgeClass: "bg-amber-100 text-amber-800",
+          cardThemeClass: "border-amber-200 hover:border-amber-400",
+          iconBgClass: "bg-gradient-to-br from-amber-500 to-orange-600 text-white",
+          onClick: () => onNavigateTab && onNavigateTab("appointments"),
+        },
+        {
+          id: "officer-feedback",
+          label: "Department Inquiries",
+          value: openFb,
+          icon: MessageSquare,
+          badgeText: overdueFb > 0 ? `${overdueFb} Overdue SLA` : `${totalFb} Assigned`,
+          badgeClass: overdueFb > 0 ? "bg-rose-600 text-white border-rose-700" : openFb > 0 ? "bg-rose-100 text-rose-800 border-rose-300" : "bg-stone-200 text-stone-800 border-stone-300",
+          subtext: "Citizen tickets routed to your department",
+          footerLabel: "72h Response SLA",
+          footerValue: "Answer Inquiries →",
+          footerBadgeClass: "bg-stone-200 text-stone-900",
+          cardThemeClass: "border-stone-300 hover:border-stone-400",
+          iconBgClass: "bg-gradient-to-br from-[#2B2724] to-[#1A1816] text-amber-300",
+          onClick: () => onNavigateTab && onNavigateTab("feedback"),
+        },
+      ];
+    }
+
+    if (isCommOfficer) {
+      const cs = overviewStats?.contentStats;
+      const totalCms = cs ? cs.total : scopedContents.length;
+      const pubCms = cs ? cs.published : publishedItems.length;
+      const pendCms = cs ? cs.pendingReview : actionablePendingItems.length;
+      const myDrafts = cs?.myDrafts ?? myDraftItems.length;
+      const myReturned = cs?.myReturned ?? myReturnedItems.length;
+      const pubPct = totalCms > 0 ? Math.round((pubCms / totalCms) * 100) : 100;
+
+      return [
+        {
+          id: "comm-published",
+          label: "Published Live",
+          value: pubCms,
+          icon: FileText,
+          badgeText: `${totalCms} Total`,
+          badgeClass: "text-emerald-800 bg-emerald-100 border-emerald-300",
+          subtext: `${cs?.byType?.NEWS ?? newsCount} News • ${cs?.byType?.ANNOUNCEMENT ?? noticeCount} Notices • ${cs?.byType?.INITIATIVE ?? initiativeCount} Initiatives`,
+          footerLabel: "Public visibility",
+          footerValue: `${pubPct}% live`,
+          footerBadgeClass: "bg-rose-100 text-rose-800",
+          cardThemeClass:
+            "border-rose-200 shadow-[0_6px_24px_-10px_rgba(225,29,72,0.14)] hover:shadow-[0_18px_36px_-12px_rgba(225,29,72,0.22)] hover:border-rose-400",
+          iconBgClass: "bg-gradient-to-br from-rose-600 to-red-700 text-white shadow-rose-500/25",
+          onClick: () => onNavigateTab && onNavigateTab("news"),
+        },
+        {
+          id: "comm-peer-queue",
+          label: "Peer Review Queue",
+          value: pendCms,
+          icon: ShieldCheck,
+          badgeText: pendCms > 0 ? "Action Needed" : "Queue Clear",
+          badgeClass:
+            pendCms > 0
+              ? "bg-amber-100 text-amber-800 border-amber-300"
+              : "bg-emerald-100 text-emerald-800 border-emerald-300",
+          subtext: `${pendingNewsCount} News • ${pendingNoticeCount} Notices • ${pendingOtherCount} Other (${cs?.pendingTotal ?? pendingItems.length} total pending)`,
+          footerLabel: "Peer verification",
+          footerValue: "Inspect Queue →",
+          footerBadgeClass: "bg-amber-100 text-amber-800",
+          cardThemeClass:
+            "border-amber-200 shadow-[0_6px_24px_-10px_rgba(245,158,11,0.14)] hover:shadow-[0_18px_36px_-12px_rgba(245,158,11,0.22)] hover:border-amber-400",
+          iconBgClass: "bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-amber-500/25",
+          onClick: () => onNavigateTab && onNavigateTab("approvals"),
+        },
+        {
+          id: "comm-drafts-returned",
+          label: "My Drafts & Returned",
+          value: myDrafts + myReturned,
+          icon: RotateCcw,
+          badgeText:
+            myReturned > 0 ? `${myReturned} Returned` : "In Progress",
+          badgeClass:
+            myReturned > 0
+              ? "bg-rose-100 text-rose-800 border-rose-300"
+              : "bg-emerald-100 text-emerald-800 border-emerald-300",
+          subtext: `${myDrafts} My Drafts • ${myReturned} Returned to Me`,
+          footerLabel: "Personal workspace",
+          footerValue: "My Submissions →",
+          footerBadgeClass:
+            myReturned > 0
+              ? "bg-rose-100 text-rose-800"
+              : "bg-emerald-100 text-emerald-800",
+          cardThemeClass:
+            "border-emerald-200 shadow-[0_6px_24px_-10px_rgba(16,185,129,0.14)] hover:shadow-[0_18px_36px_-12px_rgba(16,185,129,0.22)] hover:border-emerald-400",
+          iconBgClass: "bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-emerald-500/25",
+          onClick: () => onNavigateTab && onNavigateTab("my-submissions"),
+        },
+        {
+          id: "comm-media",
+          label: "Media Repository",
+          value: commMediaAssets.length,
+          icon: ImageIcon,
+          badgeText: `${imageAssetsCount} Photos`,
+          badgeClass: "text-stone-800 bg-stone-200/80 border-stone-300",
+          subtext: `${imageAssetsCount} Photos • ${docAssetsCount} Documents hosted`,
+          footerLabel: "Digital assets",
+          footerValue: "Media Library →",
+          footerBadgeClass: "bg-stone-200 text-stone-900",
+          cardThemeClass:
+            "border-stone-300 shadow-[0_6px_24px_-10px_rgba(28,25,23,0.10)] hover:shadow-[0_18px_36px_-12px_rgba(28,25,23,0.18)] hover:border-stone-400",
+          iconBgClass: "bg-gradient-to-br from-[#2B2724] to-[#1A1816] text-amber-300 shadow-stone-800/20",
+          onClick: () => onNavigateTab && onNavigateTab("media"),
+        },
+      ];
+    }
+
+    const us = overviewStats?.users;
+    const of = overviewStats?.offices;
+    const fb = overviewStats?.feedback;
+
+    const uTotal = us ? us.total : usersList.length;
+    const uActive = us ? us.active : activeUsersCount;
+    const pendingResets = us
+      ? us.pendingPasswordResets
+      : resetRequests.filter((t) => t.status === "PENDING").length;
+    const oTotal = of ? of.total : officesCount;
+    const oActive = of ? of.active : activeOfficesCount;
+    const woredaTotal =
+      overviewStats?.woredas?.active ??
+      overviewStats?.slaScorecard?.woredaScores?.length ??
+      0;
+    const auditTotalCount = overviewStats?.auditLogsCount ?? auditLogs.length;
+    const slaOverdue = fb?.overdueSla ?? 0;
+
+    return [
+      {
+        id: "admin-security",
+        label: "Pending Password Resets",
+        value: pendingResets,
+        icon: ShieldAlert,
+        badgeText: pendingResets > 0 ? "Action Needed" : "All Clear",
+        badgeClass:
+          pendingResets > 0
+            ? "bg-rose-600 text-white border-rose-700"
+            : "bg-emerald-100 text-emerald-800 border-emerald-300",
+        subtext: "Locked or forgotten administrator account tickets",
+        footerLabel: "IT Support Desk",
+        footerValue: "Open Reset Queue →",
+        footerBadgeClass: pendingResets > 0 ? "bg-rose-100 text-rose-800" : "bg-stone-200 text-stone-900",
+        cardThemeClass:
+          "border-rose-200 shadow-[0_6px_24px_-10px_rgba(225,29,72,0.14)] hover:shadow-[0_18px_36px_-12px_rgba(225,29,72,0.22)] hover:border-rose-400",
+        iconBgClass: "bg-gradient-to-br from-rose-600 to-red-700 text-white shadow-rose-500/25",
+        onClick: () => onNavigateTab && onNavigateTab("resets"),
+      },
+      {
+        id: "admin-staff",
+        label: "Staff Administrators",
+        value: uActive,
+        icon: Users,
+        badgeText: `${uTotal} Total`,
+        badgeClass: "text-emerald-800 bg-emerald-100 border-emerald-300",
+        subtext: "Active governance, communication & department staff",
+        footerLabel: "Access Control",
+        footerValue: "Manage Users →",
+        footerBadgeClass: "bg-emerald-100 text-emerald-800",
+        cardThemeClass:
+          "border-emerald-200 shadow-[0_6px_24px_-10px_rgba(16,185,129,0.14)] hover:shadow-[0_18px_36px_-12px_rgba(16,185,129,0.22)] hover:border-emerald-400",
+        iconBgClass: "bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-emerald-500/25",
+        onClick: () => onNavigateTab && onNavigateTab("users"),
+      },
+      {
+        id: "admin-offices",
+        label: "Active Government Offices",
+        value: oActive,
+        icon: Building2,
+        badgeText: `${woredaTotal} Woredas`,
+        badgeClass: "text-amber-800 bg-amber-100 border-amber-300",
+        subtext: `${oTotal} Registered Offices • Zone & Municipal Directory`,
+        footerLabel: "Directories",
+        footerValue: "Manage Offices →",
+        footerBadgeClass: "bg-amber-100 text-amber-800",
+        cardThemeClass:
+          "border-amber-200 shadow-[0_6px_24px_-10px_rgba(245,158,11,0.14)] hover:shadow-[0_18px_36px_-12px_rgba(245,158,11,0.22)] hover:border-amber-400",
+        iconBgClass: "bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-amber-500/25",
+        onClick: () => onNavigateTab && onNavigateTab("offices"),
+      },
+      {
+        id: "admin-audits",
+        label: "Audit & SLA Monitor",
+        value: auditTotalCount,
+        icon: ShieldCheck,
+        badgeText:
+          slaOverdue > 0
+            ? `${slaOverdue} SLA Overdue`
+            : `${overviewStats?.auditLast24hCount ?? 0} in 24h`,
+        badgeClass:
+          slaOverdue > 0
+            ? "bg-rose-100 text-rose-800 border-rose-300"
+            : "bg-stone-200 text-stone-800 border-stone-300",
+        subtext: "Total security changes, sign-ins & system activity",
+        footerLabel: "System Compliance",
+        footerValue: "Inspect Audit Log →",
+        footerBadgeClass: "bg-stone-200 text-stone-900",
+        cardThemeClass:
+          "border-stone-300 shadow-[0_6px_24px_-10px_rgba(28,25,23,0.10)] hover:shadow-[0_18px_36px_-12px_rgba(28,25,23,0.18)] hover:border-stone-400",
+        iconBgClass: "bg-gradient-to-br from-[#2B2724] to-[#1A1816] text-amber-300 shadow-stone-800/20",
+        onClick: () => onNavigateTab && onNavigateTab("audit"),
+      },
+    ];
+  }, [
+    isCommOfficer, scopedContents.length, publishedItems.length,
+    actionablePendingItems.length, pendingItems.length, myDraftItems.length, myReturnedItems.length,
+    newsCount, noticeCount, initiativeCount, pendingNewsCount, pendingNoticeCount,
+    pendingOtherCount, commMediaAssets.length, imageAssetsCount, docAssetsCount,
+    usersList.length, officesCount, activeOfficesCount, activeUsersCount, feedbackList,
+    unreadFeedbackCount, resolvedFeedbackCount, onNavigateTab,
+    isOfficer, serviceRequestsList, appointmentsList, overviewStats,
+    resetRequests, auditLogs.length,
+  ]);
+
+  const commDirectoryCards = [
+    { label: "Public Services", count: serviceCount, tab: "services", icon: Layers, accent: "text-rose-600 bg-rose-50" },
+    { label: "Tourism & Culture", count: tourismCount, tab: "tourism", icon: Compass, accent: "text-amber-600 bg-amber-50" },
+    { label: "Public Documents", count: documentCount, tab: "documents", icon: FileText, accent: "text-emerald-600 bg-emerald-50" },
+    { label: "Media Library", count: commMediaAssets.length, tab: "media", icon: ImageIcon, accent: "text-stone-700 bg-stone-100" },
+  ];
+
+  const commPipelineBreakdown = [
+    { label: "Published Live", count: publishedItems.length, dotClass: "bg-emerald-500", pillClass: "bg-emerald-50 text-emerald-800 border-emerald-200" },
+    { label: "Peer Review Queue", count: actionablePendingItems.length, dotClass: "bg-amber-500", pillClass: "bg-amber-50 text-amber-800 border-amber-200" },
+    { label: "Returned for Revision", count: myReturnedItems.length, dotClass: "bg-rose-500", pillClass: "bg-rose-50 text-rose-800 border-rose-200" },
+    { label: "Saved Drafts", count: myDraftItems.length, dotClass: "bg-stone-500", pillClass: "bg-stone-100 text-stone-700 border-stone-200" },
+  ];
+
+  const visibleAuditLogs = isCommOfficer ? commReviewLogs : auditLogs;
 
   return (
     <motion.div
       variants={containerVariants}
       initial="hidden"
       animate="visible"
-      className="space-y-5 pb-10"
+      className="space-y-5 pb-10 print:pb-2"
     >
-      {/* 1. Crisp Organic Hero Banner */}
+      {/* Print-Only Official Executive Header */}
+      <div className="hidden print:block border-b-2 border-[#971A28] pb-3 mb-4">
+        <p className="text-[11px] font-bold uppercase tracking-widest text-[#971A28]">
+          Hadiya Zone Administration • Executive Governance Summary
+        </p>
+        <h1 className="text-xl font-extrabold text-stone-900">{heroConfig.title}</h1>
+        <p className="text-xs text-stone-600">
+          Prepared for: {user?.fullName || "Administrator"} ({formatRoleLabel(role)}) • Generated {new Date().toLocaleString()}
+        </p>
+      </div>
+
+      {/* Hero Banner */}
       <motion.div
         variants={cardVariants}
-        className="relative overflow-hidden bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-[0_8px_28px_-12px_rgba(28,25,23,0.08)] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
+        className="bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 print:shadow-none print:border-stone-300"
       >
-        <div className="relative z-10">
-          <h1 className="text-2xl sm:text-[28px] font-medium text-stone-900 tracking-tight">
-            System Overview
+        <div>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#971A28]">
+            {heroConfig.consoleLabel}
+          </span>
+          <h1 className="text-2xl font-semibold text-stone-900 tracking-tight mt-0.5">
+            {heroConfig.title}
           </h1>
-          <p className="text-sm text-[#525B65] mt-1 max-w-xl leading-relaxed font-normal">
-            Monitor platform performance, editorial workflows, and government communications across Hadiya Zone.
+          <p className="text-xs text-stone-500 mt-1 max-w-2xl">
+            {heroConfig.subtitle}
           </p>
         </div>
 
-        {/* Pill-shaped Action Controls - System Settings right next to Add Administrator */}
-        <div className="relative z-10 flex flex-row items-center gap-2.5 shrink-0">
-          {user?.role === "SUPER_ADMIN" && (
+        <div className="relative z-10 flex flex-row flex-wrap items-center gap-2.5 shrink-0">
+          {isSuperAdmin && (
             <>
               <motion.button
                 type="button"
@@ -358,7 +812,6 @@ export default function DashboardOverview({ onNavigateTab }) {
                 <Plus className="w-4 h-4 text-amber-400" />
                 <span>Add Administrator</span>
               </motion.button>
-
               <motion.button
                 type="button"
                 whileHover={{ scale: 1.03 }}
@@ -372,30 +825,95 @@ export default function DashboardOverview({ onNavigateTab }) {
             </>
           )}
 
-          {user?.role === "EDITOR" && (
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => onNavigateTab && onNavigateTab("news")}
-              className="inline-flex items-center gap-2 px-4.5 py-2.5 rounded-full bg-[#24211E] hover:bg-[#1A1816] text-white text-sm font-medium shadow-sm transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4 text-amber-400" />
-              <span>Create Article</span>
-            </motion.button>
+          {isCommOfficer && (
+            <>
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
+                onClick={() => onNavigateTab && onNavigateTab("news")}
+                className="inline-flex items-center gap-2 px-4.5 py-2.5 rounded-full bg-[#24211E] hover:bg-[#1A1816] text-white text-sm font-medium shadow-sm transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4 text-amber-400" />
+                <span>Create Article</span>
+              </motion.button>
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
+                onClick={() => onNavigateTab && onNavigateTab("approvals")}
+                className="inline-flex items-center gap-2 px-4.5 py-2.5 rounded-full bg-gradient-to-r from-rose-600 to-amber-600 hover:from-rose-700 hover:to-amber-700 text-white text-sm font-medium shadow-sm transition cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>
+                  Peer Review ({overviewStats?.contentStats?.pendingReview ?? actionablePendingItems.length})
+                </span>
+              </motion.button>
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
+                onClick={() => onNavigateTab && onNavigateTab("my-submissions")}
+                className="inline-flex items-center gap-2 px-4.5 py-2.5 rounded-full bg-white hover:bg-amber-50/70 text-stone-800 hover:text-rose-700 text-sm font-medium transition cursor-pointer border border-stone-200/90 shadow-2xs"
+              >
+                <Clock className="w-4 h-4 text-rose-600" />
+                <span>My Submissions</span>
+              </motion.button>
+            </>
           )}
 
-          {user?.role === "APPROVER" && (
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => onNavigateTab && onNavigateTab("approvals")}
-              className="inline-flex items-center gap-2 px-4.5 py-2.5 rounded-full bg-gradient-to-r from-rose-600 to-amber-600 hover:from-rose-700 hover:to-amber-700 text-white text-sm font-medium shadow-sm transition cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span>Review Queue ({pendingItems.length})</span>
-            </motion.button>
+          {isOfficer && (
+            <>
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
+                onClick={() => onNavigateTab && onNavigateTab("service-requests")}
+                className="inline-flex items-center gap-2 px-4.5 py-2.5 rounded-full bg-[#24211E] hover:bg-[#1A1816] text-white text-sm font-medium shadow-sm transition cursor-pointer"
+              >
+                <FileCheck2 className="w-4 h-4 text-amber-400" />
+                <span>
+                  E-Service Queue ({overviewStats?.serviceRequests?.pending ?? serviceRequestsList.length})
+                </span>
+              </motion.button>
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
+                onClick={() => onNavigateTab && onNavigateTab("appointments")}
+                className="inline-flex items-center gap-2 px-4.5 py-2.5 rounded-full bg-white hover:bg-amber-50/70 text-stone-800 hover:text-rose-700 text-sm font-medium transition cursor-pointer border border-stone-200/90 shadow-2xs"
+              >
+                <CalendarClock className="w-4 h-4 text-rose-600" />
+                <span>
+                  Appointments ({overviewStats?.appointments?.active ?? appointmentsList.length})
+                </span>
+              </motion.button>
+            </>
+          )}
+
+          {(isSuperAdmin || isOfficer) && (
+            <>
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
+                onClick={handleExportExecutiveCsv}
+                className="print:hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-stone-100 text-stone-800 text-xs font-semibold transition cursor-pointer border border-stone-200 shadow-2xs"
+              >
+                <Download className="w-3.5 h-3.5 text-emerald-700" />
+                <span>Export CSV</span>
+              </motion.button>
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
+                onClick={printExecutiveReport}
+                className="print:hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-stone-100 text-stone-800 text-xs font-semibold transition cursor-pointer border border-stone-200 shadow-2xs"
+              >
+                <Printer className="w-3.5 h-3.5 text-stone-700" />
+                <span>Print Report</span>
+              </motion.button>
+            </>
           )}
 
           <motion.button
@@ -405,745 +923,405 @@ export default function DashboardOverview({ onNavigateTab }) {
             transition={{ duration: 0.2 }}
             onClick={fetchDashboardData}
             title="Refresh metrics"
-            className="p-2.5 rounded-full bg-white border border-stone-200/90 text-stone-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50/40 transition cursor-pointer shadow-2xs"
+            className="print:hidden p-2.5 rounded-full bg-white border border-stone-200/90 text-stone-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50/40 transition cursor-pointer shadow-2xs"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-rose-600" : ""}`} />
           </motion.button>
         </div>
       </motion.div>
 
-      {/* 2. Top Crisp Clear KPI Cards */}
+      {/* Role-Based KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* KPI 1: Published Content */}
-        <motion.div
-          variants={cardVariants}
-          whileHover={{ y: -5, transition: { duration: 0.2 } }}
-          whileTap={{ scale: 0.99 }}
-          onClick={() => onNavigateTab && onNavigateTab("news")}
-          className="relative overflow-hidden bg-white rounded-3xl border border-rose-200 p-5 shadow-[0_6px_24px_-10px_rgba(225,29,72,0.14)] hover:shadow-[0_18px_36px_-12px_rgba(225,29,72,0.22)] hover:border-rose-400 transition-colors cursor-pointer group flex flex-col justify-between"
-        >
-          <div className="relative z-10">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium uppercase tracking-wider text-stone-600">
-                Published Content
-              </span>
-              <span className="w-10 h-10 rounded-full bg-gradient-to-br from-rose-600 to-red-700 text-white flex items-center justify-center shadow-md shadow-rose-500/25 group-hover:scale-110 transition-transform">
-                <FileText className="w-4 h-4" />
-              </span>
-            </div>
+        {kpiCards.map((card) => (
+          <KpiCard key={card.id} loading={loading} {...card} />
+        ))}
+      </div>
 
-            <div className="flex items-baseline gap-2.5 mt-3">
-              <span className="text-3xl font-medium text-stone-900 tracking-tight">
-                {loading ? <Loader2 className="w-6 h-6 animate-spin text-stone-500" /> : publishedItems.length}
-              </span>
-              <span className="inline-flex items-center text-xs font-normal text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-300">
-                <TrendingUp className="w-3 h-3 mr-1" /> +14.2%
-              </span>
-            </div>
-
-            <p className="text-[13px] text-stone-600 font-normal mt-2">
-              {newsCount} News • {noticeCount} Notices • {initiativeCount} Initiatives
-            </p>
-          </div>
-
-          <div className="relative z-10 mt-4 pt-3 border-t border-stone-100 flex items-center justify-between text-xs">
-            <span className="text-stone-600 font-normal">Public visibility</span>
-            <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 font-medium">
-              {contents.length > 0 ? Math.round((publishedItems.length / contents.length) * 100) : 100}% active
-            </span>
-          </div>
-        </motion.div>
-
-        {/* KPI 2: Approval Queue */}
-        <motion.div
-          variants={cardVariants}
-          whileHover={{ y: -5, transition: { duration: 0.2 } }}
-          whileTap={{ scale: 0.99 }}
-          onClick={() => onNavigateTab && onNavigateTab("approvals")}
-          className="relative overflow-hidden bg-white rounded-3xl border border-amber-200 p-5 shadow-[0_6px_24px_-10px_rgba(245,158,11,0.14)] hover:shadow-[0_18px_36px_-12px_rgba(245,158,11,0.22)] hover:border-amber-400 transition-colors cursor-pointer group flex flex-col justify-between"
-        >
-          <div className="relative z-10">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium uppercase tracking-wider text-stone-600">
-                Approval Queue
-              </span>
-              <span className="w-10 h-10 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 text-white flex items-center justify-center shadow-md shadow-amber-500/25 group-hover:scale-110 transition-transform">
-                <ShieldCheck className="w-4 h-4" />
-              </span>
-            </div>
-
-            <div className="flex items-baseline gap-2.5 mt-3">
-              <span className="text-3xl font-medium text-stone-900 tracking-tight">
-                {loading ? <Loader2 className="w-6 h-6 animate-spin text-stone-500" /> : pendingItems.length}
-              </span>
-              <span
-                className={`text-xs font-normal px-2.5 py-0.5 rounded-full border ${
-                  pendingItems.length > 0
-                    ? "bg-rose-100 text-rose-800 border-rose-300"
-                    : "bg-emerald-100 text-emerald-800 border-emerald-300"
-                }`}
+      {/* SUPER_ADMIN Clear Governance Overview */}
+      {isSuperAdmin && (
+        <div className="space-y-5">
+          {(overviewStats?.users?.pendingPasswordResets || 0) > 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-4 text-xs text-amber-950">
+              <div className="flex items-center gap-2.5">
+                <ShieldAlert size={18} className="text-amber-700 shrink-0" />
+                <div>
+                  <p className="font-bold">
+                    {overviewStats.users.pendingPasswordResets} password reset ticket
+                    {overviewStats.users.pendingPasswordResets === 1 ? " is" : "s are"} waiting for your action.
+                  </p>
+                  <p className="text-amber-800">
+                    Issue a temporary password so locked staff members can sign back in.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab && onNavigateTab("resets")}
+                className="rounded-xl bg-[#971A28] px-3.5 py-2 font-bold text-white hover:bg-[#7E1420] cursor-pointer shrink-0"
               >
-                {pendingItems.length > 0 ? "Action Required" : "Up to date"}
-              </span>
+                Open Reset Queue →
+              </button>
             </div>
+          )}
 
-            <p className="text-[13px] text-stone-600 font-normal mt-2">
-              {draftItems.length} Drafts • {pendingItems.length} Awaiting Review
-            </p>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-7">
+              <ResetRequestsOverviewCard
+                resetTickets={resetRequests}
+                onNavigateTab={onNavigateTab}
+              />
+            </div>
+            <div className="lg:col-span-5">
+              <SuperAdminOperationsCard overviewStats={overviewStats} />
+            </div>
           </div>
 
-          <div className="relative z-10 mt-4 pt-3 border-t border-stone-100">
-            <div className="flex justify-between text-xs mb-1.5">
-              <span className="text-stone-600 font-normal">Approval Rate</span>
-              <span className="font-medium text-amber-800">{approvalRatePercent}%</span>
+          <SuperAdminDeptPerformanceCard
+            departments={overviewStats?.departmentPerformance}
+            onNavigateTab={onNavigateTab}
+          />
+
+          <BottomActivityRow
+            isSuperAdmin={true}
+            isCommOfficer={false}
+            scopedContents={scopedContents}
+            visibleAuditLogs={visibleAuditLogs}
+            usersList={usersList}
+            commPipelineBreakdown={commPipelineBreakdown}
+            onNavigateTab={onNavigateTab}
+          />
+        </div>
+      )}
+
+      {/* COMMUNICATION_OFFICER Clear Publishing Overview (No Duplicate Cards) */}
+      {isCommOfficer && (
+        <div className="space-y-5">
+          {overviewStats?.commWorkflow?.singleOfficerMode && (
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 px-5 py-3.5 text-xs text-amber-900">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle size={17} className="text-amber-700 shrink-0" />
+                <p>
+                  <strong>Single-Officer Mode:</strong> Only 1 active Communication Officer is configured, so Peer Review allows single-officer sign-off. Ask an IT Super Admin to add a second officer for 2-person verification.
+                </p>
+              </div>
             </div>
-            <div className="w-full h-1.5 rounded-full bg-stone-200 overflow-hidden">
-              <motion.div
-                initial={{ width: 0 }}
-                animate={{ width: `${approvalRatePercent}%` }}
-                transition={{ duration: 0.7, ease: "easeOut", delay: 0.2 }}
-                className="h-full rounded-full bg-gradient-to-r from-amber-500 to-rose-600"
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <VelocityChart
+              colSpanClass="lg:col-span-7"
+              role={role}
+              isCommOfficer={true}
+              timeRange={timeRange}
+              setTimeRange={setTimeRange}
+              chartMetric={chartMetric}
+              setChartMetric={setChartMetric}
+              velocityChartData={velocityChartData}
+              typeDistribution={typeDistribution}
+              onNavigateTab={onNavigateTab}
+            />
+            <div className="lg:col-span-5 space-y-5">
+              <CommActionQueueCard
+                pendingItems={actionablePendingItems}
+                returnedItems={myReturnedItems}
+                onNavigateTab={onNavigateTab}
+              />
+              <CommDirectoryShortcutsCard
+                directoryCards={commDirectoryCards}
+                onNavigateTab={onNavigateTab}
               />
             </div>
           </div>
-        </motion.div>
 
-        {/* KPI 3: Registered Staff */}
-        <motion.div
-          variants={cardVariants}
-          whileHover={{ y: -5, transition: { duration: 0.2 } }}
-          whileTap={{ scale: 0.99 }}
-          onClick={() => onNavigateTab && onNavigateTab("users")}
-          className="relative overflow-hidden bg-white rounded-3xl border border-emerald-200 p-5 shadow-[0_6px_24px_-10px_rgba(16,185,129,0.14)] hover:shadow-[0_18px_36px_-12px_rgba(16,185,129,0.22)] hover:border-emerald-400 transition-colors cursor-pointer group flex flex-col justify-between"
-        >
-          <div className="relative z-10">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium uppercase tracking-wider text-stone-600">
-                Registered Staff
-              </span>
-              <span className="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-600 to-teal-700 text-white flex items-center justify-center shadow-md shadow-emerald-500/25 group-hover:scale-110 transition-transform">
-                <Users className="w-4 h-4" />
-              </span>
-            </div>
+          <CommEditorialAnalyticsCard
+            analytics={overviewStats?.contentStats?.editorialAnalytics}
+            onNavigateTab={onNavigateTab}
+          />
 
-            <div className="flex items-baseline gap-2.5 mt-3">
-              <span className="text-3xl font-medium text-stone-900 tracking-tight">
-                {loading ? <Loader2 className="w-6 h-6 animate-spin text-stone-500" /> : usersList.length}
-              </span>
-              <span className="text-xs font-normal text-stone-800 bg-stone-200/80 px-2.5 py-0.5 rounded-full">
-                {officesCount} Offices
-              </span>
-            </div>
+          <BottomActivityRow
+            isSuperAdmin={false}
+            isCommOfficer={true}
+            scopedContents={scopedContents}
+            visibleAuditLogs={visibleAuditLogs}
+            usersList={usersList}
+            commPipelineBreakdown={commPipelineBreakdown}
+            onNavigateTab={onNavigateTab}
+          />
+        </div>
+      )}
 
-            <p className="text-[13px] text-stone-600 font-normal mt-2">
-              {activeUsersCount} Active Accounts • RBAC Enabled
-            </p>
-          </div>
-
-          <div className="relative z-10 mt-4 pt-3 border-t border-stone-100 flex items-center justify-between text-xs">
-            <span className="text-stone-600 font-normal">Directory Coverage</span>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium">
-              All Sectors Active
-            </span>
-          </div>
-        </motion.div>
-
-        {/* KPI 4: Citizen Feedback */}
-        <motion.div
-          variants={cardVariants}
-          whileHover={{ y: -5, transition: { duration: 0.2 } }}
-          whileTap={{ scale: 0.99 }}
-          onClick={() => onNavigateTab && onNavigateTab("feedback")}
-          className="relative overflow-hidden bg-white rounded-3xl border border-stone-300 p-5 shadow-[0_6px_24px_-10px_rgba(28,25,23,0.10)] hover:shadow-[0_18px_36px_-12px_rgba(28,25,23,0.18)] hover:border-stone-400 transition-colors cursor-pointer group flex flex-col justify-between"
-        >
-          <div className="relative z-10">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium uppercase tracking-wider text-stone-600">
-                Citizen Feedback
-              </span>
-              <span className="w-10 h-10 rounded-full bg-gradient-to-br from-[#2B2724] to-[#1A1816] text-amber-300 flex items-center justify-center shadow-md shadow-stone-800/20 group-hover:scale-110 transition-transform">
-                <MessageSquare className="w-4 h-4" />
-              </span>
-            </div>
-
-            <div className="flex items-baseline gap-2.5 mt-3">
-              <span className="text-3xl font-medium text-stone-900 tracking-tight">
-                {loading ? <Loader2 className="w-6 h-6 animate-spin text-stone-500" /> : feedbackList.length}
-              </span>
-              <span
-                className={`text-xs font-normal px-2.5 py-0.5 rounded-full border ${
-                  unreadFeedbackCount > 0
-                    ? "bg-rose-100 text-rose-800 border-rose-300"
-                    : "bg-emerald-100 text-emerald-800 border-emerald-300"
-                }`}
-              >
-                {unreadFeedbackCount} Unread
-              </span>
-            </div>
-
-            <p className="text-[13px] text-stone-600 font-normal mt-2">
-              {resolvedFeedbackCount} Inquiries Addressed
-            </p>
-          </div>
-
-          <div className="relative z-10 mt-4 pt-3 border-t border-stone-100 flex items-center justify-between text-xs">
-            <span className="text-stone-600 font-normal">Response Rate</span>
-            <span className="px-2.5 py-0.5 rounded-full bg-stone-200 text-stone-900 font-medium">
-              {feedbackList.length > 0
-                ? `${Math.round((resolvedFeedbackCount / feedbackList.length) * 100)}%`
-                : "100%"}
-            </span>
-          </div>
-        </motion.div>
-      </div>
-
-      {/* 3. Analytics & Overview Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left Column (8 cols): Publication Velocity */}
-        <motion.div
-          variants={cardVariants}
-          className="lg:col-span-8 bg-white rounded-3xl border border-stone-200/80 p-5 sm:p-6 shadow-[0_6px_24px_-10px_rgba(28,25,23,0.06)] space-y-5"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2.5">
-                <h2 className="text-lg font-medium text-stone-900 tracking-tight">
-                  Publication Velocity & Activity
-                </h2>
-                <span className="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200/60 text-xs font-medium uppercase">
-                  Analytics
-                </span>
-              </div>
-              <p className="text-sm text-stone-500 mt-0.5 font-normal">
-                Volume of published articles, announcements, and official notices
-              </p>
-            </div>
-
-            {/* Timeframe Pills including Year (1Y) */}
-            <div className="flex items-center gap-2">
-              <div className="inline-flex rounded-full bg-[#F8F7F5] p-1 text-xs font-normal text-stone-600 border border-stone-200/70">
-                {[
-                  { id: "7d", label: "7D" },
-                  { id: "30d", label: "30D" },
-                  { id: "1y", label: "1Y" },
-                  { id: "all", label: "All" },
-                ].map((tf) => {
-                  const isActive = timeRange === tf.id;
-                  return (
+      {isOfficer && (
+        <div className="space-y-5">
+          {((overviewStats?.feedback?.overdueSla || 0) > 0 ||
+            (overviewStats?.serviceRequests?.overdueCount || 0) > 0) && (() => {
+            const fbOverdue = overviewStats?.feedback?.overdueSla || 0;
+            const srOverdue = overviewStats?.serviceRequests?.overdueCount || 0;
+            const parts = [];
+            if (srOverdue > 0) {
+              parts.push(
+                `${srOverdue} e-service request${srOverdue === 1 ? "" : "s"}`,
+              );
+            }
+            if (fbOverdue > 0) {
+              parts.push(
+                `${fbOverdue} citizen inquir${fbOverdue === 1 ? "y" : "ies"}`,
+              );
+            }
+            return (
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-rose-300 bg-rose-50 px-5 py-4 text-xs text-rose-900">
+                <div className="flex items-center gap-2.5">
+                  <AlertTriangle size={18} className="text-rose-600 shrink-0" />
+                  <div>
+                    <p className="font-extrabold">
+                      Urgent SLA Alert: {parts.join(" and ")} exceeded target response windows.
+                    </p>
+                    <p className="text-rose-700">
+                      Prioritize overdue items below to restore your department SLA compliance.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {srOverdue > 0 && (
                     <button
-                      key={tf.id}
                       type="button"
-                      onClick={() => setTimeRange(tf.id)}
-                      className={`relative px-3 py-1 rounded-full transition-colors cursor-pointer ${
-                        isActive
-                          ? "text-rose-700 font-medium"
-                          : "hover:text-stone-900 font-normal"
-                      }`}
+                      onClick={() => onNavigateTab && onNavigateTab("service-requests")}
+                      className="rounded-xl bg-[#971A28] px-3.5 py-2 font-bold text-white hover:bg-[#7E1420] cursor-pointer"
                     >
-                      {isActive && (
-                        <motion.span
-                          layoutId="velocityTimePill"
-                          transition={{ type: "spring", stiffness: 400, damping: 30 }}
-                          className="absolute inset-0 rounded-full bg-white shadow-xs"
-                        />
-                      )}
-                      <span className="relative z-10">{tf.label}</span>
+                      Open Overdue Requests →
                     </button>
-                  );
-                })}
+                  )}
+                  {fbOverdue > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab && onNavigateTab("feedback")}
+                      className="rounded-xl bg-rose-700 px-3.5 py-2 font-bold text-white hover:bg-rose-800 cursor-pointer"
+                    >
+                      Resolve Overdue Inquiries →
+                    </button>
+                  )}
+                </div>
               </div>
+            );
+          })()}
 
-              <select
-                value={chartMetric}
-                onChange={(e) => setChartMetric(e.target.value)}
-                className="text-sm font-normal bg-[#F8F7F5] border border-stone-200 rounded-full px-3.5 py-1.5 text-stone-700 cursor-pointer focus:outline-none focus:border-amber-500"
-              >
-                <option value="ALL">All Modules</option>
-                <option value="NEWS">News Articles</option>
-                <option value="ANNOUNCEMENT">Announcements</option>
-                <option value="EVENT">Public Events</option>
-                <option value="INITIATIVE">Initiatives</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Animated SVG Velocity Chart */}
-          <div className="relative pt-3">
-            <div className="h-52 w-full relative">
-              <svg className="w-full h-full overflow-visible" viewBox="0 0 700 200" preserveAspectRatio="none">
-                <defs>
-                  <linearGradient id="velocityFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#E11D48" stopOpacity="0.22" />
-                    <stop offset="100%" stopColor="#F59E0B" stopOpacity="0.0" />
-                  </linearGradient>
-                  <linearGradient id="velocityStroke" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0%" stopColor="#E11D48" />
-                    <stop offset="50%" stopColor="#EA580C" />
-                    <stop offset="100%" stopColor="#D97706" />
-                  </linearGradient>
-                </defs>
-
-                {[0, 50, 100, 150].map((y) => (
-                  <line
-                    key={y}
-                    x1="0"
-                    y1={y}
-                    x2="700"
-                    y2={y}
-                    stroke="#F5F3F0"
-                    strokeWidth="1"
-                    strokeDasharray="4 4"
-                  />
-                ))}
-
-                {(() => {
-                  if (velocityChartData.length === 0) return null;
-                  const stepX = 700 / (velocityChartData.length - 1 || 1);
-                  const points = velocityChartData.map((pt, idx) => {
-                    const x = idx * stepX;
-                    const y = 170 - (pt.count / maxChartVal) * 130;
-                    return { x, y, pt };
-                  });
-
-                  const dCurve = points.reduce((acc, curr, idx) => {
-                    if (idx === 0) return `M ${curr.x} ${curr.y}`;
-                    const prev = points[idx - 1];
-                    const cx = (prev.x + curr.x) / 2;
-                    return `${acc} C ${cx} ${prev.y}, ${cx} ${curr.y}, ${curr.x} ${curr.y}`;
-                  }, "");
-
-                  const dArea = `${dCurve} L 700 180 L 0 180 Z`;
-                  const animKey = `${timeRange}-${chartMetric}-${points.length}`;
-
-                  return (
-                    <g key={animKey}>
-                      <motion.path
-                        d={dArea}
-                        fill="url(#velocityFill)"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        transition={{ duration: 0.6, delay: 0.2 }}
-                      />
-                      <motion.path
-                        d={dCurve}
-                        fill="none"
-                        stroke="url(#velocityStroke)"
-                        strokeWidth="2.75"
-                        strokeLinecap="round"
-                        initial={{ pathLength: 0, opacity: 0.4 }}
-                        animate={{ pathLength: 1, opacity: 1 }}
-                        transition={{ duration: 0.85, ease: "easeOut" }}
-                      />
-                      {points.map((p, idx) => (
-                        <g
-                          key={idx}
-                          className="cursor-pointer"
-                          onMouseEnter={() => setHoveredDataPoint(p.pt)}
-                          onMouseLeave={() => setHoveredDataPoint(null)}
-                        >
-                          <motion.circle
-                            cx={p.x}
-                            cy={p.y}
-                            r="4.5"
-                            initial={{ scale: 0, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            transition={{ delay: 0.15 + idx * 0.03, duration: 0.25 }}
-                            whileHover={{ scale: 1.5 }}
-                            className="fill-white stroke-rose-600 stroke-2"
-                          />
-                        </g>
-                      ))}
-                    </g>
-                  );
-                })()}
-              </svg>
-
-              <AnimatePresence>
-                {hoveredDataPoint && (
-                  <motion.div
-                    initial={{ opacity: 0, y: -6, scale: 0.95 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -6, scale: 0.95 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute top-2 right-4 bg-[#24211E] text-white px-3.5 py-2 rounded-2xl text-xs shadow-xl border border-white/10 font-normal"
-                  >
-                    <span className="font-medium text-amber-300">{hoveredDataPoint.count} records</span>
-                    <span className="text-stone-300 ml-1.5">in {hoveredDataPoint.label}</span>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            <div className="flex justify-between text-[11px] font-normal text-stone-400 pt-3 border-t border-stone-100 gap-1">
-              {velocityChartData.map((pt, idx) => (
-                <span key={idx} className="truncate">
-                  {pt.label}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          {/* Module Content Breakdown */}
-          <div className="pt-4 border-t border-stone-100">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-sm font-medium text-stone-900">
-                Content Modules
-              </span>
-              <button
-                type="button"
-                onClick={() => onNavigateTab && onNavigateTab("news")}
-                className="text-sm font-normal text-rose-600 hover:text-rose-700 transition cursor-pointer"
-              >
-                Manage all modules →
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {typeDistribution.map((item, idx) => (
-                <motion.div
-                  key={item.label}
-                  whileHover={{ y: -2 }}
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => onNavigateTab && onNavigateTab(item.type)}
-                  className="p-3.5 rounded-2xl bg-[#F8F7F5] hover:bg-white border border-stone-200/70 hover:border-amber-300 hover:shadow-xs transition cursor-pointer"
-                >
-                  <div className="flex items-center justify-between text-sm mb-2">
-                    <span className="font-medium text-stone-800 truncate">{item.label}</span>
-                    <span className="font-normal text-stone-500 text-xs">{item.count}</span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-stone-200/80 overflow-hidden">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${Math.max(8, item.percentage)}%` }}
-                      transition={{ duration: 0.65, delay: 0.1 + idx * 0.08, ease: "easeOut" }}
-                      className={`h-full rounded-full ${item.bg}`}
-                    />
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          </div>
-        </motion.div>
-
-        {/* Right Column (4 cols): Sector Contribution & Approvals */}
-        <div className="lg:col-span-4 space-y-5">
-          {/* Sector Contribution */}
-          <motion.div
-            variants={cardVariants}
-            className="bg-white rounded-3xl border border-stone-200/80 p-5 sm:p-6 shadow-[0_6px_24px_-10px_rgba(28,25,23,0.06)]"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="text-base font-medium text-stone-900 tracking-tight">
-                  Sector Contribution
-                </h3>
-                <p className="text-xs text-stone-400 mt-0.5 font-normal">
-                  Content published by directorates
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigateTab && onNavigateTab("offices")}
-                className="text-sm font-normal text-rose-600 hover:underline cursor-pointer"
-              >
-                Directory →
-              </button>
-            </div>
-
-            <div className="space-y-3.5">
-              {officeContributions.map((office, idx) => {
-                const percent = Math.round((office.count / maxContribution) * 100);
-                return (
-                  <div key={idx} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="font-normal text-stone-800 truncate max-w-[165px]">
-                        {office.name}
-                      </span>
-                      <span className="font-medium text-stone-900 text-xs">
-                        {office.count} {office.count === 1 ? "record" : "records"}
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 rounded-full bg-stone-100 overflow-hidden">
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: `${Math.max(10, percent)}%` }}
-                        transition={{ duration: 0.65, delay: 0.15 + idx * 0.08, ease: "easeOut" }}
-                        className={`h-full rounded-full ${
-                          idx === 0
-                            ? "bg-gradient-to-r from-rose-500 to-amber-500"
-                            : "bg-stone-600"
-                        }`}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </motion.div>
-
-          {/* Pending Approvals */}
-          <motion.div
-            variants={cardVariants}
-            className="bg-white rounded-3xl border border-stone-200/80 p-5 sm:p-6 shadow-[0_6px_24px_-10px_rgba(28,25,23,0.06)]"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-medium text-stone-900 tracking-tight">
-                  Pending Approvals
-                </h3>
-                {pendingItems.length > 0 && (
-                  <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-xs font-medium">
-                    {pendingItems.length}
+          {/* Department Case Volume Chart + Plain-Language Action Queue */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-7 rounded-3xl border border-stone-200 bg-white p-5 sm:p-6 shadow-xs space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#971A28]">
+                    14-Day Case Volume Trend
                   </span>
-                )}
+                  <h3 className="text-base font-semibold text-stone-900">
+                    Daily E-Services, Visits &amp; Inquiries
+                  </h3>
+                </div>
+                <span className="rounded-full bg-rose-50 border border-rose-200/70 px-3 py-0.5 text-[11px] font-bold text-[#971A28] whitespace-nowrap shrink-0">
+                  Last 14 Days
+                </span>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigateTab && onNavigateTab("approvals")}
-                className="text-sm font-normal text-rose-600 hover:underline cursor-pointer"
-              >
-                Review All →
-              </button>
+
+              <AreaBarComboChart
+                data={overviewStats?.dailyActivity || []}
+                height={190}
+                gradientId="officerTrendFill"
+                strokeId="officerTrendStroke"
+                unitLabel="cases"
+              />
             </div>
 
-            <div className="space-y-2.5">
-              {pendingItems.length === 0 ? (
-                <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-50/70 to-[#F8F7F5] text-center border border-emerald-100/90">
-                  <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto mb-2" />
-                  <p className="text-sm font-medium text-stone-800">Queue is clear</p>
-                  <p className="text-xs text-stone-400 mt-0.5 font-normal">
-                    No articles or notices awaiting review
+            <div className="lg:col-span-5 rounded-3xl border border-stone-200 bg-white p-5 sm:p-6 shadow-xs space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-semibold text-stone-900">
+                    Your Action Queue Today
+                  </h3>
+                  <p className="text-xs text-stone-500 mt-0.5">
+                    Click any desk below to process waiting items
                   </p>
                 </div>
-              ) : (
-                pendingItems.slice(0, 3).map((item) => (
-                  <motion.div
-                    key={item.id}
-                    whileHover={{ x: 3 }}
-                    onClick={() => onNavigateTab && onNavigateTab("approvals")}
-                    className="p-3.5 rounded-2xl bg-[#F8F7F5] hover:bg-rose-50/50 border border-stone-200/60 hover:border-rose-200 transition cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium uppercase bg-rose-100 text-rose-700">
-                        {item.content_type}
-                      </span>
-                      <span className="text-xs text-stone-400 font-normal">
-                        {item.created_at ? new Date(item.created_at).toLocaleDateString() : "Pending"}
-                      </span>
-                    </div>
-                    <p className="text-sm font-medium text-stone-900 line-clamp-1">
-                      {item.title}
-                    </p>
-                    <p className="text-xs text-stone-500 mt-0.5 truncate font-normal">
-                      By {item.author_name || "Staff Editor"} • {item.office_name || "Communication Office"}
-                    </p>
-                  </motion.div>
-                ))
-              )}
-            </div>
-          </motion.div>
-        </div>
-      </div>
-
-      {/* 4. Bottom Activity Trail & Direct Shortcuts */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left Column (7 cols): Audit Trail */}
-        <motion.div
-          variants={cardVariants}
-          className="lg:col-span-7 bg-white rounded-3xl border border-stone-200/80 p-5 sm:p-6 shadow-[0_6px_24px_-10px_rgba(28,25,23,0.06)]"
-        >
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-lg font-medium text-stone-900 tracking-tight">
-                Activity Audit Trail
-              </h2>
-              <p className="text-sm text-stone-500 mt-0.5 font-normal">
-                Logs recorded for governance, security, and traceability
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigateTab && onNavigateTab("audit")}
-              className="text-sm font-normal text-rose-600 hover:underline cursor-pointer"
-            >
-              Full Log →
-            </button>
-          </div>
-
-          <div className="divide-y divide-stone-100">
-            {auditLogs.length === 0 ? (
-              <div className="py-8 text-center text-stone-400">
-                <Clock className="w-8 h-8 text-stone-300 mx-auto mb-2" />
-                <p className="text-sm font-medium text-stone-700">Audit system active</p>
-                <p className="text-xs text-stone-400 mt-1 font-normal">
-                  Administrative actions are recorded automatically.
-                </p>
               </div>
-            ) : (
-              auditLogs.slice(0, 5).map((log, idx) => (
-                <motion.div
-                  key={log.id}
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.1 + idx * 0.05, duration: 0.25 }}
-                  className="py-3 flex items-start justify-between gap-3 first:pt-0 last:pb-0"
-                >
-                  <div className="flex items-start gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center shrink-0 mt-0.5">
-                      <Activity className="w-4 h-4 text-rose-600" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-stone-900 tracking-tight">
-                        {log.action ? log.action.replace(/_/g, " ") : "System Operation"}
-                      </p>
-                      {log.target_title && (
-                        <p className="text-xs text-stone-600 truncate mt-0.5 font-normal">
-                          {log.target_title}
-                        </p>
-                      )}
-                      <p className="text-xs text-stone-400 mt-0.5 font-normal">
-                        <span className="font-medium text-stone-700">{log.actor_name || "Admin"}</span>
-                        {" "}• {log.actor_role || "SYSTEM"}
-                      </p>
-                    </div>
-                  </div>
 
-                  <span className="text-xs font-normal text-stone-400 whitespace-nowrap shrink-0">
-                    {log.created_at
-                      ? new Date(log.created_at).toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                        })
-                      : "Recent"}
-                  </span>
-                </motion.div>
-              ))
-            )}
-          </div>
-        </motion.div>
-
-        {/* Right Column (5 cols): Staff Administrators + Quick Shortcuts */}
-        <div className="lg:col-span-5 space-y-5">
-          {/* Active Administrators Card */}
-          <motion.div
-            variants={cardVariants}
-            className="bg-white rounded-3xl border border-stone-200/80 p-5 sm:p-6 shadow-[0_6px_24px_-10px_rgba(28,25,23,0.06)]"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-medium text-stone-900 tracking-tight">
-                Staff Administrators
-              </h2>
-              <button
-                type="button"
-                onClick={() => onNavigateTab && onNavigateTab("users")}
-                className="text-sm font-normal text-rose-600 hover:underline cursor-pointer"
-              >
-                Manage Staff →
-              </button>
-            </div>
-
-            <div className="space-y-2.5">
-              {usersList.length === 0 ? (
-                <p className="text-sm text-stone-400 py-4 text-center font-normal">
-                  No staff accounts loaded.
-                </p>
-              ) : (
-                usersList.slice(0, 4).map((staff) => (
-                  <motion.div
-                    key={staff.id}
-                    whileHover={{ x: 3 }}
-                    className="p-3 rounded-2xl bg-[#F8F7F5] hover:bg-amber-50/40 border border-stone-200/60 flex items-center justify-between gap-3 transition"
+              <div className="space-y-2.5">
+                {[
+                  {
+                    label: "Citizen E-Services",
+                    count: `${overviewStats?.serviceRequests?.pending ?? 0} waiting`,
+                    detail: `${overviewStats?.serviceRequests?.completed ?? 0} completed of ${overviewStats?.serviceRequests?.total ?? 0}${overviewStats?.serviceRequests?.avgResolutionHours !== null && overviewStats?.serviceRequests?.avgResolutionHours !== undefined ? ` • Avg ${overviewStats.serviceRequests.avgResolutionHours}h resolution` : ""}`,
+                    tab: "service-requests",
+                    urgent:
+                      (overviewStats?.serviceRequests?.pending ?? 0) > 0 ||
+                      (overviewStats?.serviceRequests?.overdueCount ?? 0) > 0,
+                  },
+                  {
+                    label: "Citizen Inquiries (72h SLA)",
+                    count:
+                      (overviewStats?.feedback?.overdueSla ?? 0) > 0
+                        ? `${overviewStats.feedback.overdueSla} overdue`
+                        : `${overviewStats?.feedback?.open ?? 0} open`,
+                    detail: `${overviewStats?.feedback?.responded ?? 0} answered of ${overviewStats?.feedback?.total ?? 0}`,
+                    tab: "feedback",
+                    urgent: (overviewStats?.feedback?.overdueSla ?? 0) > 0,
+                  },
+                  {
+                    label: "Job Applicant Screening",
+                    count: `${overviewStats?.vacancies?.unscreenedApps ?? 0} unscreened`,
+                    detail: `${overviewStats?.vacancies?.openCount ?? 0} open vacancies`,
+                    tab: "vacancies",
+                    urgent: (overviewStats?.vacancies?.unscreenedApps ?? 0) > 0,
+                  },
+                  {
+                    label: "Procurement Bid Evaluation",
+                    count: `${overviewStats?.procurement?.unreviewedBids ?? 0} queued`,
+                    detail: `${overviewStats?.procurement?.openTenders ?? 0} open tenders`,
+                    tab: "procurement",
+                    urgent: (overviewStats?.procurement?.unreviewedBids ?? 0) > 0,
+                  },
+                ].map((q) => (
+                  <button
+                    key={q.tab}
+                    type="button"
+                    onClick={() => onNavigateTab && onNavigateTab(q.tab)}
+                    className="w-full rounded-2xl border border-stone-200/80 bg-[#F8F7F5] hover:bg-rose-50/40 hover:border-rose-200 px-4 py-3 flex items-center justify-between gap-3 text-left transition cursor-pointer"
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-stone-900 truncate">
-                        {staff.full_name}
-                      </p>
-                      <p className="text-xs text-stone-500 truncate mt-0.5 font-normal">
-                        {staff.office_name || "Zone Central Administration"}
-                      </p>
+                      <p className="text-sm font-medium text-stone-900">{q.label}</p>
+                      <p className="text-xs text-stone-500 truncate mt-0.5">{q.detail}</p>
                     </div>
                     <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium uppercase tracking-wider shrink-0 ${
-                        staff.role_name === "SUPER_ADMIN"
-                          ? "bg-rose-50 text-rose-700 border border-rose-200"
-                          : "bg-amber-50 text-amber-800 border border-amber-200"
+                      className={`rounded-full border px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 ${
+                        q.urgent
+                          ? "bg-rose-50 text-rose-700 border-rose-200"
+                          : "bg-emerald-50 text-emerald-700 border-emerald-200"
                       }`}
                     >
-                      {staff.role_name}
+                      {q.count} →
                     </span>
-                  </motion.div>
-                ))
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <WoredaScorecardPanel canOpenQueues={true} onNavigateTab={onNavigateTab} />
+
+          {/* Department Schedule Calendar + Day Agenda */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-7">
+              <ScheduleCalendar
+                mode="schedule"
+                title="Department Schedule Calendar"
+                selectedDate={selectedScheduleDate}
+                onSelectDate={setSelectedScheduleDate}
+                events={scheduleEvents}
+              />
+            </div>
+            <div className="lg:col-span-5 rounded-3xl border border-stone-200 bg-white p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between border-b border-stone-100 pb-2.5">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#971A28]">
+                    Agenda for {selectedScheduleDate}
+                  </p>
+                  <h3 className="text-sm font-extrabold text-stone-900">
+                    Visits &amp; Interviews
+                  </h3>
+                </div>
+                <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-bold text-stone-700">
+                  {selectedDayAgenda.length}
+                </span>
+              </div>
+              {selectedDayAgenda.length === 0 ? (
+                <p className="py-6 text-center text-xs text-stone-400">
+                  No scheduled office visits or interviews on {selectedScheduleDate}.
+                </p>
+              ) : (
+                <div className="max-h-64 space-y-2 overflow-y-auto">
+                  {selectedDayAgenda.map((ev, idx) => (
+                    <div key={`${ev.code}-${idx}`} className="rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[10px] font-bold text-[#971A28]">{ev.code}</span>
+                        <span className="text-[10px] font-bold text-stone-600">{formatStatusText(ev.status)}</span>
+                      </div>
+                      <p className="font-bold text-stone-900 mt-0.5">{ev.title}</p>
+                      <p className="text-[11px] text-stone-500">{ev.subLabel}</p>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
-          </motion.div>
+          </div>
 
-          {/* Quick Shortcuts matching warm charcoal sidebar */}
-          <motion.div
-            variants={cardVariants}
-            className="bg-gradient-to-br from-[#292624] via-[#211E1C] to-[#1A1816] rounded-3xl p-5 sm:p-6 text-white shadow-lg border border-stone-700/40"
-          >
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="text-xs font-medium uppercase tracking-wider text-amber-300">
-                Quick Shortcuts
-              </span>
-              <Sparkles className="w-4 h-4 text-rose-400" />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-medium text-stone-900">
+                  Recent Citizen Applications
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab && onNavigateTab("service-requests")}
+                  className="text-xs font-medium text-rose-700 hover:underline cursor-pointer"
+                >
+                  Open Full Queue →
+                </button>
+              </div>
+              {serviceRequestsList.length === 0 ? (
+                <p className="text-xs text-stone-400 py-4">No applications submitted to your desk yet.</p>
+              ) : (
+                <div className="divide-y divide-stone-100">
+                  {serviceRequestsList.slice(0, 5).map((r) => (
+                    <div key={r.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-bold text-stone-900 truncate">{r.service_title}</p>
+                        <p className="text-stone-500 truncate">
+                          {r.reference_code} • {r.applicant_name}
+                        </p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 text-[10px] font-bold shrink-0">
+                        {formatStatusText(r.status)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-            <h4 className="text-base font-medium text-white mb-3.5">
-              Administrative Navigation
-            </h4>
 
-            <div className="grid grid-cols-2 gap-2.5 text-sm font-normal">
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.03, y: -2 }}
-                whileTap={{ scale: 0.97 }}
-                onClick={() => onNavigateTab && onNavigateTab("news")}
-                className="p-3 rounded-2xl bg-[#2E2926] hover:bg-[#3A2426] text-left border border-stone-600/70 hover:border-rose-400/60 transition cursor-pointer"
-              >
-                <Newspaper className="w-4 h-4 text-rose-400 mb-1.5" />
-                <span className="font-medium block text-white">News Articles</span>
-                <span className="text-xs text-stone-300">Press Releases</span>
-              </motion.button>
-
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.03, y: -2 }}
-                whileTap={{ scale: 0.97 }}
-                onClick={() => onNavigateTab && onNavigateTab("announcements")}
-                className="p-3 rounded-2xl bg-[#2E2926] hover:bg-[#3A2E20] text-left border border-stone-600/70 hover:border-amber-400/60 transition cursor-pointer"
-              >
-                <Megaphone className="w-4 h-4 text-amber-400 mb-1.5" />
-                <span className="font-medium block text-white">Notices & Bids</span>
-                <span className="text-xs text-stone-300">Public Tenders</span>
-              </motion.button>
-
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.03, y: -2 }}
-                whileTap={{ scale: 0.97 }}
-                onClick={() => onNavigateTab && onNavigateTab("offices")}
-                className="p-3 rounded-2xl bg-[#2E2926] hover:bg-[#22352E] text-left border border-stone-600/70 hover:border-emerald-400/60 transition cursor-pointer"
-              >
-                <Building2 className="w-4 h-4 text-emerald-400 mb-1.5" />
-                <span className="font-medium block text-white">Zone Offices</span>
-                <span className="text-xs text-stone-300">Directorates</span>
-              </motion.button>
-
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.03, y: -2 }}
-                whileTap={{ scale: 0.97 }}
-                onClick={() => onNavigateTab && onNavigateTab("settings")}
-                className="p-3 rounded-2xl bg-[#2E2926] hover:bg-[#3A3532] text-left border border-stone-600/70 hover:border-amber-300/60 transition cursor-pointer"
-              >
-                <Settings className="w-4 h-4 text-amber-300 mb-1.5" />
-                <span className="font-medium block text-white">System Settings</span>
-                <span className="text-xs text-stone-300">Website Config</span>
-              </motion.button>
+            <div className="bg-white rounded-3xl border border-stone-200 p-5 sm:p-6 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-medium text-stone-900">
+                  Upcoming Scheduled Office Visits
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab && onNavigateTab("appointments")}
+                  className="text-xs font-medium text-rose-700 hover:underline cursor-pointer"
+                >
+                  Manage Slots →
+                </button>
+              </div>
+              {appointmentsList.length === 0 ? (
+                <p className="text-xs text-stone-400 py-4">No scheduled office visits queued yet.</p>
+              ) : (
+                <div className="divide-y divide-stone-100">
+                  {appointmentsList.slice(0, 5).map((a) => (
+                    <div key={a.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-bold text-stone-900 truncate">{a.citizen_name}</p>
+                        <p className="text-stone-500 truncate">
+                          {String(a.appointment_date).slice(0, 10)} • {a.time_slot}
+                        </p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 text-[10px] font-bold shrink-0">
+                        {formatStatusText(a.status)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          </motion.div>
+          </div>
         </div>
-      </div>
+      )}
     </motion.div>
   );
 }
