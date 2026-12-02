@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { PageTransition } from "../../components/common/MotionPrimitives";
 import { portalService } from "../../services/portalService";
+import { useLanguage } from "../../context/LanguageContext";
 
 const ENRICHED_DETAILS_BY_NAME = [
   {
@@ -66,6 +67,7 @@ function getDepartmentIcon(name) {
 
 const OfficeDetailPage = () => {
   const { id } = useParams();
+  const { apiLang } = useLanguage();
   const [offices, setOffices] = useState([]);
   const [services, setServices] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -74,7 +76,7 @@ const OfficeDetailPage = () => {
     let mounted = true;
     Promise.allSettled([
       portalService.getOffices(),
-      portalService.getServices(),
+      portalService.getServices(null, apiLang),
     ])
       .then(([offRes, srvRes]) => {
         if (!mounted) return;
@@ -96,7 +98,7 @@ const OfficeDetailPage = () => {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [apiLang]);
 
   const enrichedOffices = useMemo(() => {
     return offices.map((off) => {
@@ -173,7 +175,7 @@ const OfficeDetailPage = () => {
               <span>Back to All Government Offices</span>
             </Link>
             <Link
-              to="/contact"
+              to={activeOffice ? `/contact?dept=${activeOffice.id}` : "/contact"}
               className="inline-flex items-center gap-1.5 text-xs font-bold text-[#971A28] hover:underline"
             >
               <span>Contact This Office</span>

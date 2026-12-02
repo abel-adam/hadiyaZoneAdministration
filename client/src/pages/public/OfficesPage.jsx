@@ -1,5 +1,5 @@
 // client/src/pages/public/OfficesPage.jsx
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
@@ -13,189 +13,46 @@ import {
   Briefcase,
   GraduationCap,
   HeartPulse,
+  Search,
 } from "lucide-react";
 import PageHero from "../../components/common/PageHero";
 import { PageTransition } from "../../components/common/MotionPrimitives";
 import { portalService } from "../../services/portalService";
+import { useLanguage } from "../../context/LanguageContext";
 
-const SECTOR_TABS = [
-  "All Sectors",
-  "Economic Sector",
-  "Administrative Sector",
-  "Social Sector",
-];
-
-const SEED_OFFICES = [
-  {
-    id: 1,
-    name: "Zone Communication Affairs Department",
-    office_name: "Zone Communication Affairs Department",
-    sector: "Administrative Sector",
-    sector_category: "Administrative Sector",
-    head_name: "W/ro Tigist Lombo",
-    head_title: "Head of Communication Affairs",
-    address: "Main Administration Plaza, Hosaena",
-    location: "Main Administration Plaza, Ground Floor, Hosaena",
-    building_floor: "Main Administration Plaza • Floor 1",
-    office_hours: "Mon – Fri: 8:30 AM – 5:30 PM",
-    phone: "+251 46 555 2010",
-    email: "comm@hadiyazone.gov.et",
-    description:
-      "Directs official government press releases, media relations, verified news briefings, and transparent citizen outreach across Central Ethiopia Regional State.",
-    responsibilities:
-      "• Coordinate official zone press conferences & government publications\n• Manage digital portal announcements, media inquiries & public gazettes\n• Facilitate public hearings & citizen grievance communication",
-    services_offered: [
-      "Press Accreditation & Media Clearance",
-      "Public Information Requests (Open Records)",
-      "Official Zone Announcements Publication",
-    ],
-  },
-  {
-    id: 2,
-    name: "Agriculture & Natural Resources Department",
-    office_name: "Agriculture & Natural Resources Department",
-    sector: "Economic Sector",
-    sector_category: "Economic Sector",
-    head_name: "Ato Tesfaye Ergano",
-    head_title: "Head of Agriculture & Natural Resources",
-    address: "Sector Complex Block A, Hosaena",
-    location: "Sector Complex Block A, 2nd Floor, Hosaena",
-    building_floor: "Sector Complex Block A • Floor 2",
-    office_hours: "Mon – Fri: 8:30 AM – 5:30 PM",
-    phone: "+251 46 555 2101",
-    email: "agriculture@hadiyazone.gov.et",
-    description:
-      "Coordinates seasonal crop cluster farming, high-yield wheat irrigation, agricultural extension training, soil conservation, and cooperative apiculture development.",
-    responsibilities:
-      "• Coordinate certified seed & inorganic fertilizer distribution\n• Supervise smallholder irrigation dams & watershed protection\n• Direct veterinary clinics & livestock breed enhancement",
-    services_offered: [
-      "Rural Land Holding & User Rights Certification",
-      "Agricultural Extension Advisory & Soil Testing",
-      "Seasonal High-Yield Seed & Fertilizer Allocation",
-    ],
-  },
-  {
-    id: 3,
-    name: "Trade, Industry & Market Development Department",
-    office_name: "Trade, Industry & Market Development Department",
-    sector: "Economic Sector",
-    sector_category: "Economic Sector",
-    head_name: "W/ro Aster Lombo",
-    head_title: "Head of Trade & Industry",
-    address: "Main Administration Plaza, 2nd Floor, Hosaena",
-    location: "Main Administration Plaza, 2nd Floor, Hosaena",
-    building_floor: "Main Administration Plaza • Floor 2",
-    office_hours: "Mon – Fri: 8:30 AM – 5:30 PM",
-    phone: "+251 46 555 2144",
-    email: "trade@hadiyazone.gov.et",
-    description:
-      "Administers commercial enterprise registration, trade licensing, agro-processing investment facilitation, market linkage, and price stabilization oversight.",
-    responsibilities:
-      "• Issue, renew, and regulate commercial trade permits\n• Inspect consumer goods standards & weight metrics\n• Foster agro-industrial park investments in Hosaena suburbs",
-    services_offered: [
-      "Commercial Trade License & Registration (HZ-TRD-01)",
-      "Business Name Verification & Commercial Registry",
-      "Industrial Investment Land Allocation Clearance",
-    ],
-  },
-  {
-    id: 4,
-    name: "Zone Health Department",
-    office_name: "Zone Health Department",
-    sector: "Social Sector",
-    sector_category: "Social Sector",
-    head_name: "Dr. Birhanu Markos",
-    head_title: "Head of Health Department",
-    address: "Civic Health Complex, Hosaena",
-    location: "Civic Health Complex, Block C, Hosaena",
-    building_floor: "Civic Health Complex • Floor 1",
-    office_hours: "Mon – Fri: 8:30 AM – 5:30 PM (Emergency 24/7)",
-    phone: "+251 46 555 2330",
-    email: "health@hadiyazone.gov.et",
-    description:
-      "Oversees 13 woreda primary hospitals, health posts, maternal child health interventions, disease prevention campaigns, and pharmaceutical supply chain distribution.",
-    responsibilities:
-      "• Supervise primary hospitals & rural healthcare posts\n• Coordinate immunizations & infectious disease controls\n• License private clinical practices & pharmacies",
-    services_offered: [
-      "Medical Facility Licensing & Quality Inspection",
-      "Community Health Insurance (CBHI) Registration",
-      "Public Health Emergency Rapid Response",
-    ],
-  },
-  {
-    id: 5,
-    name: "Zone Education Department",
-    office_name: "Zone Education Department",
-    sector: "Social Sector",
-    sector_category: "Social Sector",
-    head_name: "Ato Daniel Petros",
-    head_title: "Head of Education Department",
-    address: "Education Bureau Building, Hosaena",
-    location: "Education Bureau Building, 3rd Floor, Hosaena",
-    building_floor: "Education Bureau Building • Floor 3",
-    office_hours: "Mon – Fri: 8:30 AM – 5:30 PM",
-    phone: "+251 46 555 2410",
-    email: "education@hadiyazone.gov.et",
-    description:
-      "Directs primary and secondary school curricula, teacher training development, regional examination standards, and digital classroom infrastructure.",
-    responsibilities:
-      "• Administer regional grade 8 & 12 standardized national exams\n• Allocate educational operational budgets across all woredas\n• Upgrade STEM laboratories & school digital connectivity",
-    services_offered: [
-      "Student Academic Transcript & Certificate Authentication",
-      "Private School & Kindergarten Accreditation",
-      "Teacher Placement & Professional Certification",
-    ],
-  },
-];
-
-function getDepartmentIcon(name, sector) {
+function getDepartmentIcon(name) {
   const n = (name || "").toLowerCase();
-  const s = (sector || "").toLowerCase();
   if (n.includes("comm") || n.includes("affair")) return MessagesSquare;
   if (n.includes("agri") || n.includes("natural")) return Sprout;
   if (n.includes("trade") || n.includes("industry")) return Briefcase;
-  if (n.includes("health") || s.includes("health")) return HeartPulse;
-  if (n.includes("educat") || s.includes("educat")) return GraduationCap;
+  if (n.includes("health")) return HeartPulse;
+  if (n.includes("educat")) return GraduationCap;
   return Building2;
 }
 
 const OfficesPage = () => {
+  const { t } = useLanguage();
   const [offices, setOffices] = useState([]);
+  const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error] = useState("");
+  const [error, setError] = useState("");
 
   useEffect(() => {
     let mounted = true;
     portalService
       .getOffices()
       .then((res) => {
-        if (mounted) {
-          if (Array.isArray(res) && res.length > 0) {
-            // Preserve all active offices from MySQL and enrich matching ones with optional seed details
-            const merged = res.map((remote) => {
-              const remoteName = (remote.office_name || remote.name || "").toLowerCase();
-              const seedMatch = SEED_OFFICES.find(
-                (s) =>
-                  s.id === remote.id ||
-                  (remoteName &&
-                    s.name.toLowerCase().includes(remoteName.slice(0, 12))),
-              );
-              return {
-                ...(seedMatch || {}),
-                ...remote,
-                name: remote.office_name || remote.name || seedMatch?.name,
-                sector: remote.sector_category || remote.sector || seedMatch?.sector || "Administrative Sector",
-                location: remote.address || remote.location || seedMatch?.location,
-              };
-            });
-            setOffices(merged);
-          } else {
-            setOffices(SEED_OFFICES);
-          }
-        }
+        if (!mounted) return;
+        const list = Array.isArray(res) ? res : [];
+        const normalized = list.map((remote) => ({
+          ...remote,
+          name: remote.office_name || remote.name,
+          location: remote.address || remote.location || "Hosaena",
+        }));
+        setOffices(normalized);
       })
       .catch(() => {
-        if (mounted) setOffices(SEED_OFFICES);
+        if (mounted) setError("Unable to load government offices directory.");
       })
       .finally(() => {
         if (mounted) setLoading(false);
@@ -205,16 +62,46 @@ const OfficesPage = () => {
     };
   }, []);
 
+  const filteredOffices = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return offices.filter((office) => {
+      const text = `${office.name || ""} ${office.head_name || ""} ${
+        office.description || office.responsibilities || ""
+      }`.toLowerCase();
+      return !q || text.includes(q);
+    });
+  }, [offices, query]);
+
   return (
     <PageTransition>
       <div className="min-h-screen bg-[#FAFAFA] text-[#141517]">
         <PageHero
-          title="Government Offices & Departments"
-          subtitle="Directory of Hadiya Zone sector departments, physical locations, executive heads, and direct citizen contact points."
-          backgroundImage="https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=2000&q=85"
+          title={`${t("officesTitle1", "Government Offices &")} ${t("officesTitle2", "Departments")}`}
+          subtitle={t(
+            "officesSub",
+            "Directory of Hadiya Zone government offices, physical locations, executive heads, and direct citizen contact points.",
+          )}
+          backgroundImage="/images/hosaena-hero-plaza.webp"
         />
 
         <section className="mx-auto max-w-[1240px] px-4 py-12 sm:px-6">
+          {/* Search Bar */}
+          <div className="mb-8 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="relative max-w-md">
+              <Search
+                size={17}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
+              />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t("searchOfficesPlaceholder", "Search office name, head, or mandate...")}
+                className="w-full rounded-xl border border-gray-200 py-2.5 pl-10 pr-4 text-sm focus:border-[#E5A124] focus:outline-none"
+              />
+            </div>
+          </div>
+
           {error && (
             <div className="mb-6 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
               <AlertCircle size={18} />
@@ -222,21 +109,21 @@ const OfficesPage = () => {
             </div>
           )}
 
-          {/* Enriched Office Cards Grid */}
+          {/* Office Cards Grid */}
           {loading ? (
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
               {[1, 2, 3].map((n) => (
                 <div key={n} className="h-72 animate-pulse rounded-3xl bg-gray-200" />
               ))}
             </div>
-          ) : offices.length === 0 ? (
+          ) : filteredOffices.length === 0 ? (
             <div className="rounded-3xl border border-gray-200 bg-white p-14 text-center text-sm text-gray-500">
-              No sector departments published yet.
+              No government offices matched your filter.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-7 md:grid-cols-2 lg:grid-cols-3">
-              {offices.map((office) => {
-                const Icon = getDepartmentIcon(office.name || office.office_name, office.sector);
+              {filteredOffices.map((office) => {
+                const Icon = getDepartmentIcon(office.name || office.office_name);
 
                 return (
                   <Link
@@ -280,7 +167,7 @@ const OfficesPage = () => {
                     {/* Open Profile Trigger */}
                     <div className="pt-4 border-t border-gray-100 flex items-center justify-end">
                       <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#971A28] group-hover:text-[#7E1420] transition group-hover:translate-x-1">
-                        <span>Open Profile</span>
+                        <span>{t("openProfile", "Open Profile")}</span>
                         <ArrowRight size={13} />
                       </span>
                     </div>

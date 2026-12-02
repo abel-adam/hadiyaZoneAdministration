@@ -24,12 +24,6 @@ import {
 import { portalService, getUploadsUrl } from "../../services/portalService";
 import { useLanguage } from "../../context/LanguageContext";
 
-const TYPE_FILTERS = [
-  { key: "ALL", label: "All 13+ Administrations" },
-  { key: "CITY_ADMIN", label: "City Administrations" },
-  { key: "WOREDA", label: "Rural Woredas" },
-];
-
 function formatNumber(n) {
   if (!n && n !== 0) return null;
   const raw = String(n).trim();
@@ -41,7 +35,6 @@ function formatNumber(n) {
 export default function WoredasPage() {
   const { t } = useLanguage();
   const [woredas, setWoredas] = useState([]);
-  const [typeFilter, setTypeFilter] = useState("ALL");
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -85,13 +78,12 @@ export default function WoredasPage() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return woredas.filter((w) => {
-      const matchType = typeFilter === "ALL" || w.woreda_type === typeFilter;
       const haystack = `${w.name || ""} ${w.capital_town || ""} ${
         w.administrator_name || ""
       } ${w.description || ""}`.toLowerCase();
-      return matchType && (!q || haystack.includes(q));
+      return !q || haystack.includes(q);
     });
-  }, [woredas, typeFilter, query]);
+  }, [woredas, query]);
 
   const stats = useMemo(() => {
     const cities = woredas.filter((w) => w.woreda_type === "CITY_ADMIN").length;
@@ -112,7 +104,7 @@ export default function WoredasPage() {
             "woredasHeroSub",
             "Explore all 13 woredas and municipal administrations of Hadiya Zone, local contact points, and district-level projects.",
           )}
-          backgroundImage="/images/lake-boyo-highlands.jpg"
+          backgroundImage="/images/lake-boyo-highlands.webp"
         />
 
         <section className="mx-auto max-w-[1240px] px-4 py-10 sm:px-6 space-y-8">
@@ -136,7 +128,7 @@ export default function WoredasPage() {
             </div>
             <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-xs">
               <p className="text-xs font-bold uppercase tracking-wider text-stone-500">
-                Rural Woredas
+                Woredas
               </p>
               <p className="mt-1 text-2xl font-black text-amber-700">
                 {stats.rural}
@@ -152,9 +144,9 @@ export default function WoredasPage() {
             </div>
           </div>
 
-          {/* Search & Type Filter Bar */}
-          <div className="flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm md:flex-row md:items-center md:justify-between">
-            <div className="relative flex-1 max-w-md">
+          {/* Search Bar */}
+          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="relative max-w-md">
               <Search
                 size={17}
                 className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
@@ -169,23 +161,6 @@ export default function WoredasPage() {
                 )}
                 className="w-full rounded-xl border border-gray-200 py-2.5 pl-10 pr-4 text-sm focus:border-[#E5A124] focus:outline-none"
               />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {TYPE_FILTERS.map((tf) => (
-                <button
-                  key={tf.key}
-                  type="button"
-                  onClick={() => setTypeFilter(tf.key)}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                    typeFilter === tf.key
-                      ? "bg-[#971A28] text-white"
-                      : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                  }`}
-                >
-                  {tf.label}
-                </button>
-              ))}
             </div>
           </div>
 
@@ -229,7 +204,7 @@ export default function WoredasPage() {
                               : "bg-amber-50 text-amber-800 border border-amber-200"
                           }`}
                         >
-                          {isCity ? "City Administration" : "Rural Woreda"}
+                          {isCity ? "City Administration" : "Woreda"}
                         </span>
 
                         {itemCount > 0 && (

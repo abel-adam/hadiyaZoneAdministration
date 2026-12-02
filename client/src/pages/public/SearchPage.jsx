@@ -5,8 +5,10 @@ import { Search, ArrowRight } from "lucide-react";
 import PageHero from "../../components/common/PageHero";
 import { PageTransition } from "../../components/common/MotionPrimitives";
 import { portalService } from "../../services/portalService";
+import { useLanguage } from "../../context/LanguageContext";
 
 const SearchPage = () => {
+  const { apiLang, t } = useLanguage();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -16,7 +18,7 @@ const SearchPage = () => {
     const timer = setTimeout(async () => {
       try {
         setLoading(true);
-        const res = await portalService.globalSearch(query.trim());
+        const res = await portalService.globalSearch(query.trim(), apiLang);
         if (active) setResults(Array.isArray(res) ? res : []);
       } catch {
         if (active) setResults([]);
@@ -29,14 +31,15 @@ const SearchPage = () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, apiLang]);
 
   return (
     <PageTransition>
       <div className="min-h-screen bg-[#FAFAFA] text-[#141517]">
         <PageHero
           title="Search Hadiya Zone Website"
-          subtitle="Find published news, sector offices, public services, and official forms."
+          subtitle="Find published news, government offices, 13 woredas, public services, and official forms."
+          backgroundImage="/images/hosaena-hero-plaza.webp"
         />
 
         <section className="mx-auto max-w-[1240px] px-4 py-10 sm:px-6">
@@ -50,7 +53,7 @@ const SearchPage = () => {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search services, offices, news, or documents..."
+                placeholder={t("searchGlobalPlaceholder", "Search services, offices, news, or documents...")}
                 className="w-full rounded-xl border border-gray-200 py-3 pl-11 pr-4 text-sm focus:border-[#E5A124] focus:outline-none"
               />
             </div>
@@ -104,7 +107,9 @@ const SearchPage = () => {
                                 ? "/events"
                                 : item.type === "OFFICE"
                                   ? "/offices"
-                                  : `/news/${item.slug || item.id}`)
+                                  : item.type === "WOREDA"
+                                    ? "/woredas"
+                                    : `/news/${item.slug || item.id}`)
                     }
                     className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#141517] hover:text-[#CF8E16]"
                   >

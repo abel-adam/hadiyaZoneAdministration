@@ -8,15 +8,18 @@ import {
   ScrollReveal,
 } from "../../components/common/MotionPrimitives";
 
+import { useLanguage } from "../../context/LanguageContext";
+
 const AboutPage = () => {
+  const { t } = useLanguage();
   return (
     <PageTransition>
       <div className="min-h-screen bg-[#FAFAFA] text-[#141517]">
         {/* Header Banner */}
         <PageHero
-          title="About Hadiya Zone"
-          subtitle="A historic highland administration in Central Ethiopia Regional State, characterized by enduring cultural traditions, fertile agro-ecologies, and responsive public governance."
-          backgroundImage="https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=2000&q=85"
+          title={t("aboutHeroTitle", "About Hadiya Zone")}
+          subtitle={t("aboutHeroSub")}
+          backgroundImage="/images/hosaena-hero-plaza.webp"
         />
 
         <div className="mx-auto max-w-[1240px] px-4 py-12 sm:px-6 lg:py-16 divide-y divide-stone-200">
@@ -59,7 +62,7 @@ const AboutPage = () => {
 
               <div className="relative h-72 sm:h-96 overflow-hidden rounded-2xl bg-stone-100 lg:col-span-5">
                 <img
-                  src="https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1200&q=80"
+                  src="/images/hosaena-hero-plaza.webp"
                   alt="Hosaena City and Hadiya Highlands"
                   className="h-full w-full object-cover"
                 />
@@ -101,8 +104,8 @@ const AboutPage = () => {
             <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-14">
               <div className="relative h-72 sm:h-96 overflow-hidden rounded-2xl bg-stone-100 lg:col-span-5 lg:order-1 order-2">
                 <img
-                  src="https://images.unsplash.com/photo-1516483638261-f4dbaf036963?auto=format&fit=crop&w=1200&q=80"
-                  alt="Yahode Cultural Celebration and Heritage"
+                  src="/images/lake-boyo-highlands.webp"
+                  alt="Hadiya Highlands Cultural Heritage"
                   className="h-full w-full object-cover"
                 />
               </div>
@@ -154,7 +157,7 @@ const AboutPage = () => {
 
               <div className="relative h-72 sm:h-96 overflow-hidden rounded-2xl bg-stone-100 lg:col-span-5">
                 <img
-                  src="https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1200&q=80"
+                  src="/images/lake-boyo-highlands.webp"
                   alt="Lake Boyo and Highland Landscapes"
                   className="h-full w-full object-cover"
                 />
@@ -167,7 +170,7 @@ const AboutPage = () => {
             <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-14">
               <div className="relative h-72 sm:h-96 overflow-hidden rounded-2xl bg-stone-100 lg:col-span-5 lg:order-1 order-2">
                 <img
-                  src="https://images.unsplash.com/photo-1577495508048-b635879837f1?auto=format&fit=crop&w=1200&q=80"
+                  src="/images/hosaena-hero-plaza.webp"
                   alt="Zonal Government Administration Plaza"
                   className="h-full w-full object-cover"
                 />
@@ -184,10 +187,17 @@ const AboutPage = () => {
                   Under the governance framework of the Central Ethiopia Regional State, Hadiya Zone operates through the Zonal Council and the Office of the Chief Administrator. The administration leads executive sectoral bureaus covering agriculture, education, public health, trade and industry, communication, and infrastructural modernization.
                 </p>
                 <p className="mt-3 text-sm sm:text-base leading-relaxed text-stone-700">
-                  Citizens and businesses across all woredas and municipal centers can access verified directives, licensing checklists, public tender notifications, and sector contact information directly through this portal.
+                  Citizens and businesses across all woredas and municipal centers can access verified directives, licensing checklists, public tender notifications, and office contact information directly through this portal.
                 </p>
 
                 <div className="mt-6 flex flex-wrap items-center gap-5">
+                  <Link
+                    to="/woredas"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#971A28] hover:underline"
+                  >
+                    <span>13 Woredas &amp; City Directory</span>
+                    <ArrowRight size={13} />
+                  </Link>
                   <Link
                     to="/offices"
                     className="inline-flex items-center gap-1.5 text-xs font-bold text-[#971A28] hover:underline"

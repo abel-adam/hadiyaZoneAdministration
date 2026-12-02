@@ -15,126 +15,9 @@ import {
 } from "../../components/common/MotionPrimitives";
 import { portalService, getUploadsUrl } from "../../services/portalService";
 
-const FALLBACK_INITIATIVES = [
-  {
-    id: 1,
-    title: "Hosaena Urban Corridor Development (ኮሪደር ልማት)",
-    category: "Urban Infrastructure",
-    department: "Urban Infrastructure & Construction Bureau",
-    location: "Hosaena Central Boulevard & Municipal Ring Road",
-    implementation_status: "ONGOING",
-    target_completion: "2026 / 2027",
-    summary:
-      "A flagship regional urban modernization program transforming arterial city corridors. Upgrades 4.8 kilometers of wide dual-carriageway with smooth asphalt, high-efficiency solar LED lighting, pedestrian walkways, dedicated cycling lanes, green public pocket parks, and modernized subsurface drainage.",
-    image_url:
-      "https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=1200&q=80",
-    support_photos: [
-      "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1513828583688-c52646db42da?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1477959858617-67f85cf4f1df?auto=format&fit=crop&w=1200&q=80",
-    ],
-    metrics: [
-      "4.8 km dual-carriageway asphalt boulevard",
-      "350+ solar LED street illuminations",
-      "Dedicated pedestrian & cycling lanes",
-      "Subsurface storm drainage network",
-    ],
-    highlights: [
-      "Modernized arterial transit flow",
-      "Green public pocket parks & plazas",
-      "Clean, pedestrian-safe urban commerce",
-      "Improved stormwater resilience",
-    ],
-  },
-  {
-    id: 2,
-    title: "Hadiya Highland Green Legacy & Watershed Restoration",
-    category: "Environmental Sustainability",
-    department: "Agriculture & Natural Resources Department",
-    location: "13 Woredas & Gibe Basin Watersheds",
-    implementation_status: "ONGOING",
-    target_completion: "Annual Priority",
-    summary:
-      "Mobilizing community volunteers, students, and farmers to plant over 12 million indigenous and agro-forestry seedlings across mountain slopes and river catchments. Restores eroded hillsides, secures clean spring aquifers, and supplies income-generating fruit nurseries for rural youth cooperatives.",
-    image_url:
-      "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=80",
-    support_photos: [
-      "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1518495973542-4542c06a5843?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1441974231531-c6227db76b6e?auto=format&fit=crop&w=1200&q=80",
-    ],
-    metrics: [
-      "12+ million indigenous seedlings planted",
-      "8,400 hectares upper watershed protected",
-      "64 community nursery cooperatives",
-      "13 woredas active ecological coverage",
-    ],
-    highlights: [
-      "Protected highland spring aquifers",
-      "Erosion control on sloped farmlands",
-      "Youth cooperative nursery livelihoods",
-      "Long-term agro-forestry resilience",
-    ],
-  },
-  {
-    id: 3,
-    title: "All-Weather Rural Feeder Road & Bridge Network",
-    category: "Rural Connectivity",
-    department: "Transport & Infrastructure Bureau",
-    location: "Soro, Lemo, Misha, Dunna & Gibe Woredas",
-    implementation_status: "ONGOING",
-    target_completion: "2026 / 2027",
-    summary:
-      "Constructing 142 kilometers of engineered gravel feeder roads and reinforced concrete bridges across major river crossings. Guarantees uninterrupted all-weather transportation so agrarian kebeles can rapidly transport wheat, enset, honey, and vegetables directly to Hosaena and regional market hubs.",
-    image_url:
-      "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80",
-    support_photos: [
-      "https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=1200&q=80",
-    ],
-    metrics: [
-      "142 km all-weather engineered roadbed",
-      "18 reinforced river crossings & culverts",
-      "5 high-volume agricultural woredas linked",
-      "Year-round freight & ambulance access",
-    ],
-    highlights: [
-      "Direct farm-to-market agricultural access",
-      "Reduced post-harvest transit losses",
-      "Faster access to schools & health centers",
-      "Stronger inter-woreda trade corridors",
-    ],
-  },
-  {
-    id: 4,
-    title: "Highland Wheat & Honey Modern Cluster Farming",
-    category: "Agricultural Productivity",
-    department: "Agriculture & Natural Resources Department",
-    location: "Highland Agro-Ecological Woredas",
-    implementation_status: "ACTIVE",
-    target_completion: "Seasonal Cycles",
-    summary:
-      "Modernizing smallholder agriculture through large-scale mechanized cluster farming of rust-resistant wheat varieties alongside commercial modern queen-rearing apiculture. Delivers certified fertilizers, combines, and training to farmer associations to boost regional grain reserves and household income.",
-    image_url:
-      "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1200&q=80",
-    support_photos: [
-      "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=80",
-      "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1200&q=80",
-    ],
-    metrics: [
-      "45,000 hectares mechanized wheat clusters",
-      "2,400+ modern frame beehives distributed",
-      "Certified seed & fertilizer supply",
-      "Mechanized harvesting combine support",
-    ],
-    highlights: [
-      "Higher regional grain self-sufficiency",
-      "Export-grade highland white honey",
-      "Technical agronomy field extension",
-      "Increased smallholder farm earnings",
-    ],
-  },
-];
+import { useLanguage } from "../../context/LanguageContext";
+
+const GENERIC_INITIATIVE_PHOTO = "/images/hosaena-hero-plaza.webp";
 
 const INITIATIVE_THEMES = [
   {
@@ -189,7 +72,7 @@ function parseListField(raw, fallbackList = []) {
 function InitiativePhotoGallery({ photos = [], title, theme, onOpenLightbox }) {
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const safePhotos = photos.length > 0 ? photos : [FALLBACK_INITIATIVES[0].image_url];
+  const safePhotos = photos.length > 0 ? photos : [GENERIC_INITIATIVE_PHOTO];
   const currentPhoto = safePhotos[activeIndex] || safePhotos[0];
 
   const handlePrev = (e) => {
@@ -284,23 +167,29 @@ function InitiativePhotoGallery({ photos = [], title, theme, onOpenLightbox }) {
 }
 
 const InitiativesPage = () => {
+  const { apiLang, t } = useLanguage();
   const [dbInitiatives, setDbInitiatives] = useState([]);
+  const [woredas, setWoredas] = useState([]);
+  const [selectedWoreda, setSelectedWoreda] = useState("");
   const [loading, setLoading] = useState(true);
-  const [lightbox, setLightbox] = useState(null); // { photos, index, title }
+  const [lightbox, setLightbox] = useState(null);
+
+  useEffect(() => {
+    portalService.getWoredas().then((res) => {
+      if (Array.isArray(res)) setWoredas(res);
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     let mounted = true;
+    setLoading(true);
     portalService
-      .getInitiatives()
+      .getInitiatives(apiLang, selectedWoreda || null)
       .then((res) => {
         if (!mounted) return;
-        if (Array.isArray(res) && res.length > 0) {
-          setDbInitiatives(res);
-        }
+        setDbInitiatives(Array.isArray(res) ? res : []);
       })
-      .catch(() => {
-        // Fallback to curated initiatives
-      })
+      .catch(() => {})
       .finally(() => {
         if (mounted) setLoading(false);
       });
@@ -308,56 +197,44 @@ const InitiativesPage = () => {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [apiLang, selectedWoreda]);
 
   const initiativesList = useMemo(() => {
-    if (dbInitiatives.length > 0) {
-      return dbInitiatives.map((item, idx) => {
-        const fallback = FALLBACK_INITIATIVES[idx % FALLBACK_INITIATIVES.length];
-        const coverPhoto = item.image_url ? getUploadsUrl(item.image_url) : fallback.image_url;
+    return dbInitiatives.map((item, idx) => {
+      const coverPhoto = item.image_url ? getUploadsUrl(item.image_url) : GENERIC_INITIATIVE_PHOTO;
 
-        let galleryList = [];
-        if (typeof item.gallery_images === "string" && item.gallery_images.trim()) {
-          galleryList = item.gallery_images
-            .split(",")
-            .map((p) => getUploadsUrl(p.trim()))
-            .filter(Boolean);
-        } else if (Array.isArray(item.gallery_images)) {
-          galleryList = item.gallery_images.map((p) => getUploadsUrl(p)).filter(Boolean);
-        }
+      let galleryList = [];
+      if (typeof item.gallery_images === "string" && item.gallery_images.trim()) {
+        galleryList = item.gallery_images
+          .split(",")
+          .map((p) => getUploadsUrl(p.trim()))
+          .filter(Boolean);
+      } else if (Array.isArray(item.gallery_images)) {
+        galleryList = item.gallery_images.map((p) => getUploadsUrl(p)).filter(Boolean);
+      }
 
-        const allPhotos = [coverPhoto, ...galleryList].filter(
-          (url, i, arr) => url && arr.indexOf(url) === i,
-        );
-        // Ensure multiple support photos are always shown if no extra gallery photos were uploaded yet
-        const displayPhotos =
-          allPhotos.length > 1
-            ? allPhotos
-            : [coverPhoto, ...fallback.support_photos].filter(
-                (url, i, arr) => url && arr.indexOf(url) === i,
-              );
+      const displayPhotos = [coverPhoto, ...galleryList].filter(
+        (url, i, arr) => url && arr.indexOf(url) === i,
+      );
 
-        return {
-          id: item.id || idx,
-          title: item.title || item.name,
-          category: item.category || "Flagship Initiative",
-          department: item.department || item.office || "Hadiya Zone Administration",
-          location: item.location || "13 Woredas of Hadiya Zone",
-          implementation_status: item.implementation_status || "ONGOING",
-          target_completion: item.target_completion || "Active Initiative",
-          summary:
-            item.summary && item.content && item.content !== item.summary
-              ? `${item.summary}\n\n${item.content}`
-              : item.content || item.summary || item.description || fallback.summary,
-          photos: displayPhotos,
-        };
-      });
-    }
-
-    return FALLBACK_INITIATIVES.map((f) => ({
-      ...f,
-      photos: [f.image_url, ...(f.support_photos || [])],
-    }));
+      return {
+        id: item.id || idx,
+        title: item.title || item.name,
+        category: item.category || "Flagship Initiative",
+        department: item.department || item.office || "Hadiya Zone Administration",
+        location: item.location || "Hadiya Zone",
+        implementation_status: item.implementation_status || "ONGOING",
+        target_completion: item.target_completion || "Active Initiative",
+        woreda_name: item.woreda_name || "",
+        impact_highlights: item.impact_highlights,
+        key_metrics: item.key_metrics,
+        summary:
+          item.summary && item.content && item.content !== item.summary
+            ? `${item.summary}\n\n${item.content}`
+            : item.content || item.summary || item.description || "",
+        photos: displayPhotos,
+      };
+    });
   }, [dbInitiatives]);
 
   return (
@@ -367,10 +244,29 @@ const InitiativesPage = () => {
         <PageHero
           title="Development Initiatives"
           subtitle="Strategic public programs driving urban modernization, watershed restoration, road connectivity, and agricultural transformation across Hadiya Zone."
-          backgroundImage="https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=2000&q=85"
+          backgroundImage="/images/hosaena-hero-plaza.webp"
         />
 
-        <main className="mx-auto max-w-[1240px] px-4 py-12 sm:px-6 lg:py-16">
+        <div className="mx-auto max-w-[1240px] px-4 py-12 sm:px-6 lg:py-16">
+          {woredas.length > 0 && (
+            <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 shadow-xs">
+              <span className="text-xs font-semibold text-stone-700">
+                Filter Projects by Woreda / City:
+              </span>
+              <select
+                value={selectedWoreda}
+                onChange={(e) => setSelectedWoreda(e.target.value)}
+                className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-medium text-stone-800 focus:border-[#971A28] focus:outline-none"
+              >
+                <option value="">All 13 Woredas &amp; Zone-Wide</option>
+                {woredas.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} ({w.capital_town})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {loading ? (
             <div className="space-y-10">
               {[1, 2].map((n) => (
@@ -379,6 +275,10 @@ const InitiativesPage = () => {
                   className="h-[440px] animate-pulse rounded-3xl bg-stone-200/70"
                 />
               ))}
+            </div>
+          ) : initiativesList.length === 0 ? (
+            <div className="rounded-3xl border border-stone-200 bg-white p-14 text-center text-sm text-stone-500">
+              No development initiatives are currently published.
             </div>
           ) : (
             <div className="divide-y divide-stone-200">
@@ -416,6 +316,14 @@ const InitiativesPage = () => {
                           </span>
                           <span>•</span>
                           <span>{item.department}</span>
+                          {item.woreda_name && (
+                            <>
+                              <span>•</span>
+                              <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] text-amber-800">
+                                {item.woreda_name}
+                              </span>
+                            </>
+                          )}
                         </p>
 
                         <div className="mt-4 space-y-3 text-sm sm:text-base leading-relaxed text-stone-700 font-normal">
@@ -449,7 +357,7 @@ const InitiativesPage = () => {
               })}
             </div>
           )}
-        </main>
+        </div>
 
         {/* Full Photo Lightbox Modal */}
         <AnimatePresence>

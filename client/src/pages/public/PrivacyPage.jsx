@@ -14,7 +14,7 @@ export default function PrivacyPage() {
         <PageHero
           title={t("privacyTitle")}
           subtitle={t("privacySubtitle")}
-          backgroundImage="/images/lake-boyo-highlands.jpg"
+          backgroundImage="/images/lake-boyo-highlands.webp"
         />
 
         <section className="mx-auto max-w-[1000px] px-4 py-12 sm:px-6 space-y-6">

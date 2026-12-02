@@ -9,102 +9,32 @@ import {
   Check,
   Building,
   MapPin,
+  Maximize2,
 } from "lucide-react";
 import {
   PageTransition,
 } from "../../components/common/MotionPrimitives";
+import ImageLightbox from "../../components/common/ImageLightbox";
 import { portalService, getUploadsUrl } from "../../services/portalService";
+import { useLanguage } from "../../context/LanguageContext";
 
-const FALLBACK_NEWS = [
-  {
-    id: 1,
-    title: "Hosaena Urban Corridor Modernization Enters Phase Two with Expanded Pedestrian Walkways",
-    category: "Urban Development",
-    author: "Zone Communication Affairs Office",
-    published_at: "2026-11-20T08:30:00Z",
-    location: "Hosaena Central Boulevard",
-    image_url:
-      "https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=1600&q=80",
-    summary:
-      "The Central Ethiopia Regional State and Hadiya Zone Administration have officially launched Phase Two of the Hosaena Urban Corridor renewal project, focusing on pedestrian mobility, high-output solar LED illumination, and modernized storm drainage systems.",
-    content: `The Central Ethiopia Regional State and Hadiya Zone Administration have officially commenced Phase Two of the Hosaena Urban Corridor Modernization program (ኮሪደር ልማት). Building upon the successful civil works completed during Phase One, this new expansion targets an additional 3.2 kilometers of arterial roadways connecting the central commercial district with municipal gateway nodes.
-
-Key components of Phase Two include the installation of wide cobblestone and terrazzo pedestrian walkways, dedicated protected cycling tracks, and energy-efficient solar LED streetlights spaced every 30 meters along both carriageways. In addition, subterranean stormwater drainage canals are being deepened and reinforced with precast concrete culverts to prevent seasonal flooding during heavy highland rains.
-
-"Modernizing urban corridors is not merely about aesthetic streetscapes; it is an economic and safety imperative for our growing city," stated the Zonal Urban Infrastructure Bureau Head. "By separating vehicular traffic from pedestrian corridors, introducing public green spaces, and providing reliable illumination, we are creating an environment where commerce and civic life thrive 24 hours a day."
-
-Municipal civil engineers confirmed that local youth enterprises have been contracted for stone masonry, paving, and green median landscaping, creating more than 450 direct jobs during this construction phase. Residents and shop owners along the corridor have expressed strong support for the initiative, noting immediate improvements in pedestrian safety and commercial foot traffic.`,
-  },
-  {
-    id: 2,
-    title: "Wachamo University Youth Innovation Hub Launches Agro-Tech Incubation Cohort",
-    category: "Innovation & Youth",
-    author: "Zonal Innovation & Education Department",
-    published_at: "2026-11-18T10:15:00Z",
-    location: "Wachamo University Main Campus, Hosaena",
-    image_url:
-      "https://images.unsplash.com/photo-1524178232363-1fb2b075b655?auto=format&fit=crop&w=1600&q=80",
-    summary:
-      "Forty youth-led technology enterprises across Hadiya Zone have begun their residency at the Wachamo University Incubation Hub, focusing on digital agricultural supply chains, cold-storage logistics, and mechanized grain processing.",
-    content: `In a landmark collaborative initiative between Wachamo University, the Hadiya Zone Administration, and regional enterprise development partners, forty high-potential tech start-ups have been selected for the 2026 Agro-Tech Incubation Cohort.
-
-The cohort aims to solve pressing agricultural bottleneck challenges faced by highland farmers across the zone's 13 woredas. Selected projects include SMS-based early warning systems for crop diseases, digital marketplace platforms connecting grain growers directly to regional consumer cooperatives, and low-cost solar-powered grain drying solutions.
-
-During the six-month residency, incubator participants receive dedicated co-working space, high-speed fiber internet, business advisory mentorship, and seed grant opportunities backed by regional micro-finance institutions.
-
-"Our youth possess the technical skills and local contextual knowledge to solve real community problems," remarked the university's Vice President of Research and Community Engagement. "By matching university engineering talent with the zonal agricultural administration, we ensure innovation directly serves local farmers and boosts household productivity."`,
-  },
-  {
-    id: 3,
-    title: "Highland Wheat & Honey Cluster Farmers Achieve Record Harvest Across 13 Woredas",
-    category: "Agriculture & Economy",
-    author: "Agriculture & Natural Resources Department",
-    published_at: "2026-11-15T09:00:00Z",
-    location: "Highland Cluster Woredas, Hadiya Zone",
-    image_url:
-      "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1600&q=80",
-    summary:
-      "Preliminary agricultural assessments indicate a 24% increase in wheat yields following mechanized cluster planting, certified rust-resistant seed distribution, and modern queen-rearing apiculture across highland districts.",
-    content: `The Hadiya Zone Agriculture and Natural Resources Department has announced record-breaking seasonal yield projections across both grain and honey production clusters for the current harvest cycle.
-
-Through the coordinated cluster farming approach, smallholder farmers consolidated contiguous farmland blocks totaling more than 45,000 hectares. This enabled the zonal administration to dispatch heavy mechanized machinery, including modern combine harvesters and tractor tilling equipment, drastically cutting harvesting time and post-harvest losses.
-
-Concurrently, modern frame beehive distribution in forest edge woredas such as Soro and Lemo produced over 120 metric tons of export-grade white highland honey. Zonal agricultural extension agents attribute the success to timely fertilizer delivery, rigorous rust monitoring, and comprehensive farmer training in cooperative management.
-
-"Cluster farming has proven to be the most effective mechanism to transform smallholder agriculture into an economically viable, surplus-generating enterprise," noted the Zonal Agricultural Department representative. "Our farmers are not only feeding their households, but actively feeding regional urban centers."`,
-  },
-  {
-    id: 4,
-    title: "Preparations Finalized for Annual Yahode Cultural Festival & Heritage Expo",
-    category: "Culture & Tourism",
-    author: "Culture & Tourism Department",
-    published_at: "2026-11-12T14:00:00Z",
-    location: "Hosaena Cultural Grounds",
-    image_url:
-      "https://images.unsplash.com/photo-1516483638261-f4dbaf036963?auto=format&fit=crop&w=1600&q=80",
-    summary:
-      "The organizing committee of the Yahode Cultural Festival has finalized logistical, cultural, and security arrangements for the anticipated regional celebration, welcoming diaspora delegates and cultural troupes from across the nation.",
-    content: `The grand cultural grounds in Hosaena are fully prepared to host the revered annual Yahode Cultural Festival. Yahode stands as the defining cultural celebration of the Hadiya nation, signifying unity, ancestral gratitude, peace, and cultural preservation.
-
-This year's festival schedule includes the traditional horsemanship and equestrian procession, ceremonial blessings delivered by the revered council of Seera elders, musical performances utilizing traditional instruments, and exhibitions of traditional Wanna and Qamisa woven dress.
-
-A dedicated tourism and hospitality pavilion will provide visitors with guided tours to nearby attractions, including the Lake Boyo bird sanctuary and the Misha basalt waterfalls. Hotel operators throughout Hosaena report full bookings as thousands of visitors prepare to take part in this national cultural treasure.`,
-  },
-];
+const FALLBACK_ARTICLE_IMAGE = "/images/hosaena-hero-plaza.webp";
 
 const NewsDetailPage = () => {
   const { id } = useParams();
+  const { apiLang } = useLanguage();
   const [allNews, setAllNews] = useState([]);
   const [slugContent, setSlugContent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState(null);
 
   useEffect(() => {
     let mounted = true;
     setLoading(true);
     Promise.allSettled([
-      id ? portalService.getPublicContentBySlug(id) : Promise.resolve(null),
-      portalService.getNews(),
+      id ? portalService.getPublicContentBySlug(id, apiLang) : Promise.resolve(null),
+      portalService.getNews(null, apiLang),
     ])
       .then(([slugRes, newsRes]) => {
         if (!mounted) return;
@@ -113,10 +43,10 @@ const NewsDetailPage = () => {
         } else {
           setSlugContent(null);
         }
-        if (newsRes.status === "fulfilled" && Array.isArray(newsRes.value) && newsRes.value.length > 0) {
+        if (newsRes.status === "fulfilled" && Array.isArray(newsRes.value)) {
           setAllNews(newsRes.value);
         } else {
-          setAllNews(FALLBACK_NEWS);
+          setAllNews([]);
         }
       })
       .finally(() => {
@@ -126,18 +56,18 @@ const NewsDetailPage = () => {
     return () => {
       mounted = false;
     };
-  }, [id]);
+  }, [id, apiLang]);
 
-  // Find active article by slug endpoint first, then allNews, else fallback
+  // Find active article by slug endpoint first, then allNews (never fall back to fake mock stories)
   const activeArticle = useMemo(() => {
     if (slugContent) return slugContent;
-    if (!id && allNews.length > 0) return allNews[0];
+    if (!id) return allNews[0] || null;
     const match = allNews.find(
       (item) =>
         String(item.id) === String(id) ||
         (item.slug && item.slug.toLowerCase() === String(id).toLowerCase())
     );
-    return match || allNews[0] || FALLBACK_NEWS[0];
+    return match || null;
   }, [slugContent, allNews, id]);
 
   const galleryPhotos = useMemo(() => {
@@ -168,6 +98,36 @@ const NewsDetailPage = () => {
     setTimeout(() => setCopied(false), 2500);
   };
 
+  const backLink =
+    activeArticle?.content_type === "EVENT"
+      ? { to: "/events", label: "Back to Events Calendar" }
+      : activeArticle?.announcement_kind === "PROCUREMENT_BID"
+        ? { to: "/procurement", label: "Back to Procurement & Bids" }
+        : { to: "/news", label: "Back to All News & Notices" };
+
+  if (!loading && !activeArticle) {
+    return (
+      <PageTransition>
+        <div className="min-h-[70vh] bg-[#FAFAFA] flex items-center justify-center px-4">
+          <div className="max-w-md rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
+            <h1 className="text-xl font-bold text-[#141517]">
+              Record Not Found
+            </h1>
+            <p className="mt-2 text-sm text-gray-600">
+              This news story, event, or announcement could not be found or is no longer published.
+            </p>
+            <Link
+              to="/news"
+              className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#971A28] px-5 py-2 text-xs font-bold text-white hover:bg-[#7E1420] transition"
+            >
+              <ArrowLeft size={14} /> Return to News &amp; Notices
+            </Link>
+          </div>
+        </div>
+      </PageTransition>
+    );
+  }
+
   return (
     <PageTransition>
       <div className="min-h-screen bg-[#FAFAFA] text-[#141517]">
@@ -175,11 +135,11 @@ const NewsDetailPage = () => {
         <div className="border-b border-gray-200 bg-white sticky top-[72px] sm:top-[80px] z-30 shadow-xs">
           <div className="mx-auto flex max-w-[1240px] items-center justify-between px-4 py-3.5 sm:px-6">
             <Link
-              to="/news"
+              to={backLink.to}
               className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-[#971A28] hover:text-[#5C0D16] transition"
             >
               <ArrowLeft size={16} />
-              <span>Back to All News & Notices</span>
+              <span>{backLink.label}</span>
             </Link>
 
             <button
@@ -210,34 +170,66 @@ const NewsDetailPage = () => {
               <div className="grid grid-cols-1 items-start gap-8 md:grid-cols-12 lg:gap-10">
                 {/* Image Side */}
                 <div className="md:col-span-5 md:sticky md:top-36 space-y-5">
-                  <div className="overflow-hidden rounded-2xl bg-stone-100 shadow-md">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const imgSrc = activeArticle?.image_url
+                        ? getUploadsUrl(activeArticle.image_url)
+                        : FALLBACK_ARTICLE_IMAGE;
+                      setLightboxImage({
+                        src: imgSrc,
+                        title: activeArticle?.title,
+                        category: activeArticle?.category || "Official Dispatch",
+                      });
+                    }}
+                    aria-label="View full page image"
+                    className="group relative block w-full overflow-hidden rounded-2xl bg-stone-100 shadow-md cursor-zoom-in text-left"
+                  >
                     <img
                       src={
                         activeArticle?.image_url
                           ? getUploadsUrl(activeArticle.image_url)
-                          : "https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=1600&q=80"
+                          : FALLBACK_ARTICLE_IMAGE
                       }
                       alt={activeArticle?.title}
-                      className="h-72 sm:h-96 md:h-[420px] w-full object-cover"
+                      className="h-72 sm:h-96 md:h-[420px] w-full object-cover transition duration-500 group-hover:scale-[1.03]"
                     />
-                  </div>
+                    <span className="pointer-events-none absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white opacity-0 backdrop-blur-xs transition group-hover:opacity-100">
+                      <Maximize2 size={15} />
+                    </span>
+                  </button>
 
                   {/* Additional Attached Gallery Images */}
                   {galleryPhotos.length > 0 && (
                     <div className="grid grid-cols-2 gap-3 pt-2">
-                      {galleryPhotos.map((photoPath, idx) => (
-                        <div
-                          key={idx}
-                          className="overflow-hidden rounded-xl border border-stone-200 bg-stone-100 h-32"
-                        >
-                          <img
-                            src={getUploadsUrl(photoPath)}
-                            alt={`${activeArticle?.title || "Article"} photo ${idx + 1}`}
-                            loading="lazy"
-                            className="h-full w-full object-cover"
-                          />
-                        </div>
-                      ))}
+                      {galleryPhotos.map((photoPath, idx) => {
+                        const fullUrl = getUploadsUrl(photoPath);
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() =>
+                              setLightboxImage({
+                                src: fullUrl,
+                                title: `${activeArticle?.title || "Article"} (${idx + 1})`,
+                                category: activeArticle?.category,
+                              })
+                            }
+                            aria-label={`View gallery photo ${idx + 1} full page`}
+                            className="group relative overflow-hidden rounded-xl border border-stone-200 bg-stone-100 h-32 cursor-zoom-in"
+                          >
+                            <img
+                              src={fullUrl}
+                              alt={`${activeArticle?.title || "Article"} photo ${idx + 1}`}
+                              loading="lazy"
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            />
+                            <span className="pointer-events-none absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-white opacity-0 transition group-hover:opacity-100">
+                              <Maximize2 size={12} />
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -296,7 +288,87 @@ const NewsDetailPage = () => {
                     </div>
                   )}
 
-                  {/* Article Full Body Text */}
+                  {/* Procurement Bid Structured Notice & Countdown */}
+                  {activeArticle?.announcement_kind === "PROCUREMENT_BID" && (
+                    <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-stone-700 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/80 pb-2">
+                        <span className="font-extrabold uppercase tracking-wider text-[#971A28]">
+                          Official Procurement Bid Notice
+                        </span>
+                        {activeArticle.bid_closing_at && (() => {
+                          const diff = new Date(activeArticle.bid_closing_at).getTime() - Date.now();
+                          if (Number.isNaN(diff)) return null;
+                          if (diff <= 0) {
+                            return (
+                              <span className="rounded-full bg-stone-200 px-2.5 py-0.5 text-[11px] font-bold text-stone-700">
+                                Bidding Closed
+                              </span>
+                            );
+                          }
+                          const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+                          const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+                          return (
+                            <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-[#971A28]">
+                              {days > 0 ? `Closes in ${days}d ${hours}h` : `Closes in ${Math.max(1, hours)}h`}
+                            </span>
+                          );
+                        })()}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {activeArticle.bid_reference && (
+                          <div><strong>Tender Reference:</strong> {activeArticle.bid_reference}</div>
+                        )}
+                        {activeArticle.award_status && (
+                          <div><strong>Status:</strong> {activeArticle.award_status}</div>
+                        )}
+                        {activeArticle.estimated_budget && (
+                          <div><strong>Estimated Budget:</strong> {activeArticle.estimated_budget}</div>
+                        )}
+                        {activeArticle.procurement_method && (
+                          <div><strong>Method:</strong> {activeArticle.procurement_method}</div>
+                        )}
+                        {activeArticle.bid_closing_at && (
+                          <div>
+                            <strong>Closing Deadline:</strong>{" "}
+                            {new Date(activeArticle.bid_closing_at).toLocaleString()}
+                          </div>
+                        )}
+                      </div>
+                      {activeArticle.awardee_name && (
+                        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-900 font-semibold">
+                          Award Notice — Awarded Contractor: {activeArticle.awardee_name}
+                        </div>
+                      )}
+                      {(!activeArticle.award_status || activeArticle.award_status === "OPEN") && (
+                        <div className="pt-1">
+                          <Link
+                            to={`/procurement?bid=${encodeURIComponent(activeArticle.slug || activeArticle.bid_reference || activeArticle.id)}`}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#181B20] px-4 py-2 text-xs font-bold text-[#E5A124] hover:bg-black transition"
+                          >
+                            <span>Submit Bid Online in E-Procurement Portal</span>
+                            <ArrowRight size={13} />
+                          </Link>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {activeArticle?.attachment_url && (
+                    <div className="mt-4">
+                      <a
+                        href={getUploadsUrl(activeArticle.attachment_url)}
+                        target="_blank"
+                        rel="noreferrer"
+                        download
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#971A28] px-4 py-2 text-xs font-bold text-white hover:bg-[#7E1420] transition"
+                      >
+                        {activeArticle.announcement_kind === "PROCUREMENT_BID"
+                          ? "Download Official Tender Document (PDF)"
+                          : "Download Official Attachment"}
+                      </a>
+                    </div>
+                  )}
+
                   <div className="mt-6 space-y-5 text-base sm:text-[17px] leading-relaxed text-stone-700">
                     {(activeArticle?.content || activeArticle?.summary || "")
                       .split("\n\n")
@@ -336,7 +408,7 @@ const NewsDetailPage = () => {
                         src={
                           item.image_url
                             ? getUploadsUrl(item.image_url)
-                            : "https://images.unsplash.com/photo-1577495508048-b635879837f1?auto=format&fit=crop&w=400&q=80"
+                            : "/images/hosaena-hero-plaza.webp"
                         }
                         alt={item.title}
                         className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
@@ -366,6 +438,11 @@ const NewsDetailPage = () => {
           </div>
         </div>
       </div>
+
+      <ImageLightbox
+        image={lightboxImage}
+        onClose={() => setLightboxImage(null)}
+      />
     </PageTransition>
   );
 };
