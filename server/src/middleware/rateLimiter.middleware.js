@@ -1,42 +1,31 @@
+const { pool } = require("../config/db");
+
 /**
- * ============================================================================
- * RATE LIMITER & BRUTE FORCE PROTECTION MIDDLEWARE (`rateLimiter.middleware.js`)
- * ============================================================================
- * Defends against automated brute force and credential stuffing attacks on
- * authentication endpoints.
- *
- * Professional Architecture:
- * - Tracks failed attempts by account identifier and client IP.
- * - Loopback/local development addresses (127.0.0.1, ::1) rate-limit strictly by
- *   targeted account identifier so that automated test suites or local testing
- *   do not block unrelated administrators on the same machine.
- * - Public/remote IPs are subjected to both IP-level and account-level lockouts.
+ * Persistent MySQL-Backed Rate Limiter & Brute Force Protection (`rateLimiter.middleware.js`)
+ * Persists attempt counters and account lockouts across process restarts and multiple workers,
+ * honors `TRUST_PROXY` on Express (`getClientIp`), and honors explicit loopback bypass in test mode.
  */
 
-// Memory store: maps key -> { count: number, firstAttempt: number, lockedUntil: number | null }
-const attemptsStore = new Map();
+const WINDOW_MS = 15 * 60 * 1000;
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_MS = 15 * 60 * 1000;
+const PUBLIC_SUBMIT_MAX = 20;
+const PUBLIC_LOOKUP_MAX = 45;
 
-// Configuration
-const WINDOW_MS = 15 * 60 * 1000; // 15 minutes window
-const MAX_FAILED_ATTEMPTS = 5; // 5 consecutive failed attempts
-const LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes temporary lockout
-
-// Clean up expired records every 10 minutes to prevent memory leaks
 setInterval(() => {
+  const cutoff = Date.now() - WINDOW_MS;
   const now = Date.now();
-  for (const [key, data] of attemptsStore.entries()) {
-    if (now - data.firstAttempt > WINDOW_MS && (!data.lockedUntil || now > data.lockedUntil)) {
-      attemptsStore.delete(key);
-    }
-  }
-}, 10 * 60 * 1000);
+  pool
+    .execute(
+      `DELETE FROM rate_limits
+       WHERE first_attempt_at < ? AND (locked_until IS NULL OR locked_until < ?)`,
+      [cutoff, now],
+    )
+    .catch(() => {});
+}, 10 * 60 * 1000).unref();
 
 function getClientIp(req) {
-  return (
-    req.headers["x-forwarded-for"]?.split(",")[0]?.trim() ||
-    req.socket?.remoteAddress ||
-    "127.0.0.1"
-  );
+  return req.ip || req.socket?.remoteAddress || "127.0.0.1";
 }
 
 function isLoopbackIp(ip) {
@@ -48,90 +37,237 @@ function isLoopbackIp(ip) {
   );
 }
 
-/**
- * Middleware: Verifies whether the incoming client IP or account identifier is currently rate-limited.
- */
-function loginRateLimiter(req, res, next) {
-  const ip = getClientIp(req);
-  const identifier = (req.body?.email || "").trim().toLowerCase();
-  const now = Date.now();
-
-  const isLocal = isLoopbackIp(ip);
-  const ipRecord = isLocal ? null : attemptsStore.get(`ip:${ip}`);
-  const idRecord = identifier ? attemptsStore.get(`id:${identifier}`) : null;
-
-  for (const record of [ipRecord, idRecord]) {
-    if (record && record.lockedUntil && now < record.lockedUntil) {
-      const remainingSeconds = Math.ceil((record.lockedUntil - now) / 1000);
-      res.setHeader("Retry-After", remainingSeconds);
-      return res.status(429).json({
-        success: false,
-        message: `Too many failed login attempts. Security protection active. Please retry in ${Math.ceil(remainingSeconds / 60)} minute(s).`,
-        retryAfter: remainingSeconds,
-      });
-    }
-  }
-
-  return next();
+function getNormalizedIdentifier(req) {
+  return String(req.body?.email || req.body?.username || "")
+    .trim()
+    .toLowerCase()
+    .slice(0, 150);
 }
 
-/**
- * Records a failed login attempt for both IP and identifier.
- */
-function recordFailedAttempt(req, identifier) {
+function shouldSkipIpThrottle(ip) {
+  return (
+    isLoopbackIp(ip) &&
+    (process.env.NODE_ENV === "test" ||
+      process.env.SKIP_LOOPBACK_RATE_LIMIT === "true")
+  );
+}
+
+function isRecordLocked(record, now) {
+  return Boolean(record && record.locked_until && now < Number(record.locked_until));
+}
+
+async function getRateRecords(keys) {
+  if (!keys.length) return [];
+  const placeholders = keys.map(() => "?").join(",");
+  const [rows] = await pool.execute(
+    `SELECT rate_key, attempts, first_attempt_at, locked_until
+     FROM rate_limits
+     WHERE rate_key IN (${placeholders})`,
+    keys,
+  );
+  return rows;
+}
+
+async function loginRateLimiter(req, res, next) {
+  try {
+    const ip = getClientIp(req);
+    const identifier = getNormalizedIdentifier(req);
+    const now = Date.now();
+
+    const keys = [];
+    if (!shouldSkipIpThrottle(ip)) {
+      keys.push(`ip:${ip}`);
+    }
+    if (identifier) {
+      keys.push(`id:${identifier}`);
+    }
+
+    const records = await getRateRecords(keys);
+    for (const record of records) {
+      if (isRecordLocked(record, now)) {
+        const remainingSeconds = Math.ceil((Number(record.locked_until) - now) / 1000);
+        res.setHeader("Retry-After", remainingSeconds);
+        return res.status(429).json({
+          success: false,
+          message: `Too many failed login attempts. Security protection active. Please retry in ${Math.ceil(remainingSeconds / 60)} minute(s).`,
+          retryAfter: remainingSeconds,
+        });
+      }
+    }
+
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function isUserLocked(user) {
+  if (!user) return { locked: false, remainingSeconds: 0 };
+  const now = Date.now();
+  const candidates = [
+    user.id ? `uid:${user.id}` : null,
+    user.email ? `id:${String(user.email).trim().toLowerCase()}` : null,
+    user.username ? `id:${String(user.username).trim().toLowerCase()}` : null,
+  ].filter(Boolean);
+
+  const records = await getRateRecords(candidates);
+  for (const record of records) {
+    if (isRecordLocked(record, now)) {
+      return {
+        locked: true,
+        remainingSeconds: Math.ceil((Number(record.locked_until) - now) / 1000),
+      };
+    }
+  }
+  return { locked: false, remainingSeconds: 0 };
+}
+
+async function bumpAttemptKey(key, now) {
+  const safeKey = String(key).slice(0, 190);
+  const windowCutoff = now - WINDOW_MS;
+  const newLockUntil = now + LOCKOUT_MS;
+
+  await pool.execute(
+    `INSERT INTO rate_limits (rate_key, attempts, first_attempt_at, locked_until)
+     VALUES (?, 1, ?, NULL)
+     ON DUPLICATE KEY UPDATE
+       attempts = IF(first_attempt_at < ?, 1, attempts + 1),
+       first_attempt_at = IF(first_attempt_at < ?, ?, first_attempt_at),
+       locked_until = CASE
+         WHEN first_attempt_at < ? THEN NULL
+         WHEN attempts + 1 >= ? THEN ?
+         ELSE locked_until
+       END`,
+    [
+      safeKey,
+      now,
+      windowCutoff,
+      windowCutoff,
+      now,
+      windowCutoff,
+      MAX_FAILED_ATTEMPTS,
+      newLockUntil,
+    ],
+  );
+}
+
+async function recordFailedAttempt(req, identifier, matchedUser = null) {
   const ip = getClientIp(req);
   const now = Date.now();
-  const normalizedId = (identifier || "").trim().toLowerCase();
+  const normalizedId = String(identifier || "").trim().toLowerCase();
+  const keys = new Set();
 
-  const isLocal = isLoopbackIp(ip);
-  const keys = [];
-
-  // Remote/public IPs get tracked at IP level
-  if (!isLocal) {
-    keys.push(`ip:${ip}`);
+  if (!shouldSkipIpThrottle(ip)) {
+    keys.add(`ip:${ip}`);
   }
-
-  // Account level tracking applies to all
   if (normalizedId) {
-    keys.push(`id:${normalizedId}`);
+    keys.add(`id:${normalizedId}`);
+  }
+  if (matchedUser) {
+    if (matchedUser.id) keys.add(`uid:${matchedUser.id}`);
+    if (matchedUser.email) {
+      keys.add(`id:${String(matchedUser.email).trim().toLowerCase()}`);
+    }
+    if (matchedUser.username) {
+      keys.add(`id:${String(matchedUser.username).trim().toLowerCase()}`);
+    }
   }
 
   for (const key of keys) {
-    let record = attemptsStore.get(key);
-    if (!record || now - record.firstAttempt > WINDOW_MS) {
-      record = { count: 1, firstAttempt: now, lockedUntil: null };
-    } else {
-      record.count += 1;
-      if (record.count >= MAX_FAILED_ATTEMPTS) {
-        record.lockedUntil = now + LOCKOUT_MS;
-      }
-    }
-    attemptsStore.set(key, record);
+    await bumpAttemptKey(key, now);
   }
 }
 
-/**
- * Clears failed attempts upon successful login.
- */
-function resetAttempts(req, identifier) {
+async function resetAttempts(req, identifier, matchedUser = null) {
   const ip = getClientIp(req);
-  const normalizedId = (identifier || "").trim().toLowerCase();
+  const normalizedId = String(identifier || "").trim().toLowerCase();
+  const keys = [`ip:${ip}`];
 
-  attemptsStore.delete(`ip:${ip}`);
-  if (normalizedId) {
-    attemptsStore.delete(`id:${normalizedId}`);
+  if (normalizedId) keys.push(`id:${normalizedId}`);
+  if (matchedUser) {
+    if (matchedUser.id) keys.push(`uid:${matchedUser.id}`);
+    if (matchedUser.email) {
+      keys.push(`id:${String(matchedUser.email).trim().toLowerCase()}`);
+    }
+    if (matchedUser.username) {
+      keys.push(`id:${String(matchedUser.username).trim().toLowerCase()}`);
+    }
+  }
+
+  const placeholders = keys.map(() => "?").join(",");
+  await pool.execute(`DELETE FROM rate_limits WHERE rate_key IN (${placeholders})`, keys);
+}
+
+async function checkPublicCounter(key, maxAllowed, errorMsg, res, next) {
+  try {
+    const now = Date.now();
+    const windowCutoff = now - WINDOW_MS;
+    const safeKey = String(key).slice(0, 190);
+
+    await pool.execute(
+      `INSERT INTO rate_limits (rate_key, attempts, first_attempt_at, locked_until)
+       VALUES (?, 1, ?, NULL)
+       ON DUPLICATE KEY UPDATE
+         attempts = IF(first_attempt_at < ?, 1, attempts + 1),
+         first_attempt_at = IF(first_attempt_at < ?, ?, first_attempt_at)`,
+      [safeKey, now, windowCutoff, windowCutoff, now],
+    );
+
+    const [[row]] = await pool.execute(
+      `SELECT attempts FROM rate_limits WHERE rate_key = ? LIMIT 1`,
+      [safeKey],
+    );
+
+    if (Number(row?.attempts || 0) > maxAllowed) {
+      return res.status(429).json({
+        success: false,
+        message: errorMsg,
+      });
+    }
+
+    return next();
+  } catch (err) {
+    return next(err);
   }
 }
 
-/**
- * Explicitly clears all rate limiting lockouts (e.g. for development or admin unlock).
- */
-function clearAllAttempts() {
-  attemptsStore.clear();
+function publicSubmissionRateLimiter(req, res, next) {
+  const ip = getClientIp(req);
+  if (shouldSkipIpThrottle(ip)) {
+    return next();
+  }
+  return checkPublicCounter(
+    `pub:${ip}:${req.path}`,
+    PUBLIC_SUBMIT_MAX,
+    "Too many submissions from this network. Please wait a few minutes.",
+    res,
+    next,
+  );
+}
+
+function publicLookupRateLimiter(req, res, next) {
+  const ip = getClientIp(req);
+  if (shouldSkipIpThrottle(ip)) {
+    return next();
+  }
+  return checkPublicCounter(
+    `lookup:${ip}`,
+    PUBLIC_LOOKUP_MAX,
+    "Too many tracking/verification requests from this network. Please retry shortly.",
+    res,
+    next,
+  );
+}
+
+async function clearAllAttempts() {
+  await pool.execute(`DELETE FROM rate_limits`);
 }
 
 module.exports = {
   loginRateLimiter,
+  publicSubmissionRateLimiter,
+  publicLookupRateLimiter,
+  isUserLocked,
   recordFailedAttempt,
   resetAttempts,
   clearAllAttempts,
