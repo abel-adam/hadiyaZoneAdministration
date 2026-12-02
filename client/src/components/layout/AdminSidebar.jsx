@@ -27,10 +27,18 @@ import {
   ChevronUp,
   Eye,
   EyeOff,
+  MapPin,
+  FileCheck2,
+  CalendarClock,
+  Briefcase,
+  Gavel,
+  KeyRound,
+  Lock,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { getMediaUrl } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import { hasPerm, hasAnyPerm } from "../../utils/adminPermissions";
 
 /**
  * Enterprise Admin Sidebar Navigation (`AdminSidebar.jsx`)
@@ -45,6 +53,7 @@ export function AdminSidebar({
   pendingReviewCount = 0,
   returnedCount = 0,
   unreadFeedbackCount = 0,
+  actionCounts = {},
   user = null,
   logoUrl = "",
   onLogout = () => {},
@@ -105,31 +114,65 @@ export function AdminSidebar({
   }, [profileOpen]);
 
   const effectiveRole = user?.role || adminRole;
+  const effectiveUser = user || { role: effectiveRole };
 
   const adminNavItems = [
     {
       id: "dashboard",
       group: "OVERVIEW",
       label:
-        effectiveRole === "EDITOR"
-          ? "Editorial Overview"
-          : effectiveRole === "APPROVER"
-            ? "Approver Overview"
+        effectiveRole === "COMMUNICATION_OFFICER"
+          ? "Communication Overview"
+          : effectiveRole === "DEPARTMENT_OFFICER"
+            ? "Department Overview"
             : "System Overview",
       icon: LayoutDashboard,
-      roles: ["SUPER_ADMIN", "EDITOR", "APPROVER"],
+      roles: ["SUPER_ADMIN", "COMMUNICATION_OFFICER", "DEPARTMENT_OFFICER"],
+    },
+    {
+      id: "service-requests-mgmt",
+      group: "CITIZEN E-SERVICES",
+      label: "E-Service Requests",
+      icon: FileCheck2,
+      badge: actionCounts?.pendingServiceReqCount || 0,
+      badgeColor: "bg-amber-500 text-white",
+      requiredPerms: ["manage_service_requests"],
+    },
+    {
+      id: "appointments-mgmt",
+      group: "CITIZEN E-SERVICES",
+      label: "Appointments",
+      icon: CalendarClock,
+      badge: actionCounts?.todayApptsCount || 0,
+      badgeColor: "bg-emerald-600 text-white",
+      requiredPerms: ["manage_appointments"],
+    },
+    {
+      id: "vacancies-mgmt",
+      group: "CITIZEN E-SERVICES",
+      label: "Vacancies & Careers",
+      icon: Briefcase,
+      badge: actionCounts?.unscreenedAppsCount || 0,
+      badgeColor: "bg-amber-500 text-white",
+      requiredPerms: ["manage_vacancies"],
+    },
+    {
+      id: "procurement-mgmt",
+      group: "CITIZEN E-SERVICES",
+      label: "Bid Submissions",
+      icon: Gavel,
+      badge: actionCounts?.unreviewedBidsCount || 0,
+      badgeColor: "bg-amber-500 text-white",
+      requiredPerms: ["manage_procurement"],
     },
     {
       id: "approvals-mgmt",
       group: "WORKFLOW & REVIEW",
-      label:
-        effectiveRole === "APPROVER"
-          ? "Pending Queue"
-          : "Approval Queue",
+      label: "Peer Review Queue",
       icon: ShieldCheck,
       badge: pendingReviewCount,
       badgeColor: "bg-gradient-to-r from-rose-500 to-amber-500 text-white",
-      roles: ["SUPER_ADMIN", "APPROVER"],
+      requiredPerms: ["review_content", "publish_content"],
     },
     {
       id: "my-submissions",
@@ -138,127 +181,145 @@ export function AdminSidebar({
       icon: Clock,
       badge: returnedCount,
       badgeColor: "bg-amber-500 text-white",
-      roles: ["EDITOR"],
+      roles: ["COMMUNICATION_OFFICER"],
     },
     {
       id: "news-mgmt",
       group: "CONTENT MODULES",
-      label: effectiveRole === "APPROVER" ? "News Reviews" : "News Articles",
+      label: "News Articles",
       icon: Newspaper,
-      roles: ["SUPER_ADMIN", "EDITOR", "APPROVER"],
+      requiredPerms: ["create_content", "edit_content", "review_content"],
     },
     {
       id: "announcements-mgmt",
       group: "CONTENT MODULES",
-      label:
-        effectiveRole === "APPROVER"
-          ? "Notice Reviews"
-          : "Notices & Bids",
+      label: "Notices & Bids",
       icon: Megaphone,
-      roles: ["SUPER_ADMIN", "EDITOR", "APPROVER"],
+      requiredPerms: ["create_content", "edit_content", "review_content"],
     },
     {
       id: "events-mgmt",
       group: "CONTENT MODULES",
-      label: effectiveRole === "APPROVER" ? "Event Reviews" : "Public Events",
+      label: "Public Events",
       icon: Calendar,
-      roles: ["SUPER_ADMIN", "EDITOR", "APPROVER"],
+      requiredPerms: ["create_content", "edit_content", "review_content"],
     },
     {
       id: "initiatives-mgmt",
       group: "CONTENT MODULES",
-      label:
-        effectiveRole === "APPROVER"
-          ? "Initiative Reviews"
-          : "Zone Initiatives",
+      label: "Zone Initiatives",
       icon: Sparkles,
-      roles: ["SUPER_ADMIN", "EDITOR", "APPROVER"],
+      requiredPerms: ["create_content", "edit_content", "review_content"],
     },
     {
       id: "offices-mgmt",
       group: "ZONE DIRECTORY",
       label: "Zone Offices",
       icon: Building2,
-      roles: ["SUPER_ADMIN", "EDITOR", "APPROVER"],
+      requiredPerms: ["manage_offices", "create_content", "edit_content", "review_content"],
+    },
+    {
+      id: "woredas-mgmt",
+      group: "ZONE DIRECTORY",
+      label: "Woredas",
+      icon: MapPin,
+      requiredPerms: ["manage_woredas"],
     },
     {
       id: "services-mgmt",
       group: "ZONE DIRECTORY",
       label: "Public Services",
       icon: Layers,
-      roles: ["SUPER_ADMIN", "EDITOR", "APPROVER"],
+      requiredPerms: ["create_content", "edit_content", "review_content"],
     },
     {
       id: "tourism-mgmt",
       group: "ZONE DIRECTORY",
       label: "Tourism & Culture",
       icon: Compass,
-      roles: ["SUPER_ADMIN", "EDITOR"],
+      requiredPerms: ["create_content", "edit_content", "review_content"],
     },
     {
       id: "documents-mgmt",
       group: "FILES & REPOSITORY",
       label: "Public Documents",
       icon: FileText,
-      roles: ["SUPER_ADMIN", "EDITOR", "APPROVER"],
+      requiredPerms: ["create_content", "edit_content", "review_content"],
     },
     {
       id: "media-mgmt",
       group: "FILES & REPOSITORY",
       label: "Media Library",
       icon: ImageIcon,
-      roles: ["SUPER_ADMIN", "EDITOR"],
+      requiredPerms: ["manage_media"],
     },
     {
       id: "feedback-mgmt",
       group: "GOVERNANCE & SYSTEM",
       label: "Citizen Feedback",
       icon: MessageSquare,
-      badge: unreadFeedbackCount,
-      badgeColor: "bg-gradient-to-r from-rose-500 to-amber-500 text-white",
-      roles: ["SUPER_ADMIN"],
+      badge: (actionCounts?.openFeedbackCount ?? unreadFeedbackCount) || 0,
+      badgeColor:
+        (actionCounts?.overdueFeedbackCount || 0) > 0
+          ? "bg-rose-600 text-white"
+          : "bg-gradient-to-r from-rose-500 to-amber-500 text-white",
+      requiredPerms: ["manage_feedback", "respond_feedback"],
     },
     {
       id: "users-mgmt",
       group: "GOVERNANCE & SYSTEM",
       label: "Administrators",
       icon: Users,
-      roles: ["SUPER_ADMIN"],
+      requiredPerms: ["manage_users"],
+    },
+    {
+      id: "resets-mgmt",
+      group: "GOVERNANCE & SYSTEM",
+      label: "Password Resets",
+      icon: Lock,
+      badge: actionCounts?.pendingResetCount || 0,
+      badgeColor: "bg-rose-600 text-white",
+      requiredPerms: ["manage_users"],
+    },
+    {
+      id: "roles-mgmt",
+      group: "GOVERNANCE & SYSTEM",
+      label: "Roles & Access",
+      icon: KeyRound,
+      requiredPerms: ["manage_roles"],
     },
     {
       id: "audit-mgmt",
       group: "GOVERNANCE & SYSTEM",
-      label: effectiveRole === "APPROVER" ? "Review History" : "Audit Trail",
+      label: effectiveRole === "COMMUNICATION_OFFICER" ? "Review History" : "Audit Trail",
       icon: Clock,
-      roles: ["SUPER_ADMIN", "APPROVER"],
+      requiredPerms: ["view_audit_logs", "review_content"],
     },
     {
       id: "settings-mgmt",
       group: "GOVERNANCE & SYSTEM",
       label: "System Settings",
       icon: Settings,
-      roles: ["SUPER_ADMIN"],
+      requiredPerms: ["manage_settings"],
     },
-  ].filter((item) => item.roles.includes(effectiveRole));
+  ].filter((item) => {
+    if (item.requiredPerms) {
+      return hasAnyPerm(effectiveUser, ...item.requiredPerms);
+    }
+    return item.roles.includes(effectiveRole);
+  });
 
   const adminNavGroups = Array.from(new Set(adminNavItems.map((i) => i.group)));
 
-  const staffName =
-    user?.fullName ||
-    (effectiveRole === "SUPER_ADMIN"
-      ? "Mr. Abel Adam"
-      : effectiveRole === "EDITOR"
-        ? "Abebe Tadesse"
-        : "W/ro Tigist Lombo");
+  const staffName = user?.fullName || "Authorized Staff";
 
   const staffOffice =
     user?.office ||
-    (effectiveRole === "SUPER_ADMIN"
-      ? "Zone Communication Affairs"
-      : "Editorial Office");
+    user?.departmentName ||
+    "Hadiya Zone Administration";
 
-  const staffEmail = user?.email || "admin@hadiya.gov.et";
-  const staffUsername = user?.username || "abel.adam";
+  const staffEmail = user?.email || "info@hadiyazone.gov.et";
+  const staffUsername = user?.username || "staff";
 
   const staffInitials = staffName
     .split(" ")
@@ -271,16 +332,16 @@ export function AdminSidebar({
   const roleBadgeStyle =
     effectiveRole === "SUPER_ADMIN"
       ? "bg-amber-950 text-amber-300 border border-amber-400/50"
-      : effectiveRole === "EDITOR"
-        ? "bg-rose-950 text-rose-200 border border-rose-400/50"
+      : effectiveRole === "DEPARTMENT_OFFICER"
+        ? "bg-sky-950 text-sky-200 border border-sky-400/50"
         : "bg-emerald-950 text-emerald-200 border border-emerald-400/50";
 
   const roleLabel =
     effectiveRole === "SUPER_ADMIN"
       ? "SUPER ADMIN"
-      : effectiveRole === "EDITOR"
-        ? "EDITOR"
-        : "APPROVER";
+      : effectiveRole === "DEPARTMENT_OFFICER"
+        ? "DEPT OFFICER"
+        : "COMM AFFAIRS";
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();

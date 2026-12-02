@@ -2,6 +2,7 @@
 import React, { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon } from "lucide-react";
 import { getTodayLocalDateStr, isPastDateStr, isWeekendDateStr } from "../../utils/dateSchedule";
+import { toEthiopianDate } from "../../utils/ethiopianCalendar";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -31,6 +32,7 @@ export default function ScheduleCalendar({
 
   const [viewYear, setViewYear] = useState(initialRef.year);
   const [viewMonth, setViewMonth] = useState(initialRef.month);
+  const [calendarMode, setCalendarMode] = useState("GC"); // "GC" | "EC"
 
   const eventsByDate = useMemo(() => {
     const map = new Map();
@@ -43,14 +45,24 @@ export default function ScheduleCalendar({
     return map;
   }, [events]);
 
-  const monthLabel = useMemo(
-    () =>
-      new Date(viewYear, viewMonth, 1).toLocaleDateString("en-US", {
-        month: "long",
-        year: "numeric",
-      }),
-    [viewYear, viewMonth],
-  );
+  const monthLabel = useMemo(() => {
+    if (calendarMode === "EC") {
+      const startEc = toEthiopianDate(`${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-01`);
+      const endDay = new Date(viewYear, viewMonth + 1, 0).getDate();
+      const endEc = toEthiopianDate(
+        `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(endDay).padStart(2, "0")}`,
+      );
+      if (startEc && endEc) {
+        return startEc.ecMonthName === endEc.ecMonthName
+          ? `${startEc.ecMonthName} ${startEc.ecYear} E.C.`
+          : `${startEc.ecMonthName}–${endEc.ecMonthName} ${endEc.ecYear} E.C.`;
+      }
+    }
+    return new Date(viewYear, viewMonth, 1).toLocaleDateString("en-US", {
+      month: "long",
+      year: "numeric",
+    });
+  }, [viewYear, viewMonth, calendarMode]);
 
   const cells = useMemo(() => {
     const firstDay = new Date(viewYear, viewMonth, 1).getDay();
@@ -90,32 +102,62 @@ export default function ScheduleCalendar({
 
   return (
     <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-2xs space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-extrabold text-[#141517]">
           <CalendarIcon size={15} className="text-[#971A28]" />
           <span>{title}</span>
         </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={!canGoPrev}
-            onClick={goPrevMonth}
-            aria-label="Previous month"
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 text-stone-600 hover:bg-stone-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Calendar standard toggle"
+            className="inline-flex rounded-lg border border-stone-200 bg-stone-100 p-0.5 text-[10px] font-bold"
           >
-            <ChevronLeft size={14} />
-          </button>
-          <span className="min-w-[115px] text-center text-xs font-bold text-[#141517]">
-            {monthLabel}
-          </span>
-          <button
-            type="button"
-            onClick={goNextMonth}
-            aria-label="Next month"
-            className="flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 text-stone-600 hover:bg-stone-100 cursor-pointer"
-          >
-            <ChevronRight size={14} />
-          </button>
+            <button
+              type="button"
+              onClick={() => setCalendarMode("GC")}
+              className={`rounded-md px-2 py-0.5 transition cursor-pointer ${
+                calendarMode === "GC"
+                  ? "bg-white text-[#141517] shadow-2xs"
+                  : "text-stone-500 hover:text-stone-800"
+              }`}
+            >
+              GC
+            </button>
+            <button
+              type="button"
+              onClick={() => setCalendarMode("EC")}
+              className={`rounded-md px-2 py-0.5 transition cursor-pointer ${
+                calendarMode === "EC"
+                  ? "bg-[#971A28] text-white shadow-2xs"
+                  : "text-stone-500 hover:text-stone-800"
+              }`}
+            >
+              EC
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!canGoPrev}
+              onClick={goPrevMonth}
+              aria-label="Previous month"
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 text-stone-600 hover:bg-stone-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span className="min-w-[130px] text-center text-xs font-bold text-[#141517]">
+              {monthLabel}
+            </span>
+            <button
+              type="button"
+              onClick={goNextMonth}
+              aria-label="Next month"
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 text-stone-600 hover:bg-stone-100 cursor-pointer"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -142,34 +184,37 @@ export default function ScheduleCalendar({
           const disabled =
             mode === "picker" && ((disablePast && isPast) || (disableWeekends && isWeekend));
 
-          return (
-            <button
-              key={cell.dateStr}
-              type="button"
-              disabled={disabled}
-              onClick={() => onSelectDate(cell.dateStr)}
-              title={
-                disabled
-                  ? isPast
-                    ? "Past date unavailable"
-                    : "Offices closed on weekends"
-                  : dayEvents.length > 0
-                    ? `${dayEvents.length} scheduled item(s)`
-                    : cell.dateStr
-              }
-              className={`relative flex h-9 flex-col items-center justify-center rounded-xl text-xs font-bold transition ${
-                isSelected
-                  ? "bg-[#971A28] text-white shadow-xs"
-                  : disabled
-                    ? "bg-stone-50 text-stone-300 line-through cursor-not-allowed"
-                    : isPast
-                      ? "bg-stone-50/70 text-stone-400 hover:bg-stone-100 cursor-pointer"
-                      : isToday
-                        ? "border border-[#E5A124] bg-amber-50 text-[#971A28] hover:bg-amber-100 cursor-pointer"
-                        : "bg-white text-stone-800 hover:bg-stone-100 cursor-pointer"
-              }`}
-            >
-              <span>{cell.day}</span>
+              const ecInfo = calendarMode === "EC" ? toEthiopianDate(cell.dateStr) : null;
+              return (
+                <button
+                  key={cell.dateStr}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onSelectDate(cell.dateStr)}
+                  title={
+                    disabled
+                      ? isPast
+                        ? "Past date unavailable"
+                        : "Offices closed on weekends"
+                      : dayEvents.length > 0
+                        ? `${dayEvents.length} scheduled item(s)`
+                        : ecInfo
+                          ? `${ecInfo.ecFormatted} (${cell.dateStr})`
+                          : cell.dateStr
+                  }
+                  className={`relative flex h-9 flex-col items-center justify-center rounded-xl text-xs font-bold transition ${
+                    isSelected
+                      ? "bg-[#971A28] text-white shadow-xs"
+                      : disabled
+                        ? "bg-stone-50 text-stone-300 line-through cursor-not-allowed"
+                        : isPast
+                          ? "bg-stone-50/70 text-stone-400 hover:bg-stone-100 cursor-pointer"
+                          : isToday
+                            ? "border border-[#E5A124] bg-amber-50 text-[#971A28] hover:bg-amber-100 cursor-pointer"
+                            : "bg-white text-stone-800 hover:bg-stone-100 cursor-pointer"
+                  }`}
+                >
+                  <span>{ecInfo ? ecInfo.ecDay : cell.day}</span>
               {dayEvents.length > 0 && (
                 <span className="mt-0.5 flex items-center gap-0.5">
                   {dayEvents.slice(0, 3).map((ev, eIdx) => (

@@ -17,112 +17,119 @@ import {
   ChevronDown,
   Newspaper,
   Calendar,
-  Megaphone,
   Compass,
   FileText,
   Images,
+  MapPinned,
+  ClipboardCheck,
+  Building2,
+  Briefcase,
+  Gavel,
   Lock,
   Check,
 } from "lucide-react";
-import { portalService, getUploadsUrl } from "../../services/portalService";
+import { getUploadsUrl } from "../../services/portalService";
+import { useLanguage, SUPPORTED_LANGUAGES } from "../../context/LanguageContext";
+import { usePortalData } from "../../context/PortalDataContext";
 
 const NEWS_SUB_LINKS = [
   {
     to: "/news",
-    label: "Official News",
-    desc: "Verified press releases & zone reports",
+    labelKey: "navOfficialNews",
     icon: Newspaper,
   },
   {
     to: "/events",
-    label: "Events",
-    desc: "Public forums, summits & exhibitions",
+    labelKey: "navEvents",
     icon: Calendar,
   },
   {
-    to: "/announcements",
-    label: "Announcements",
-    desc: "Notices, procurement bids & tenders",
-    icon: Megaphone,
+    to: "/procurement",
+    labelKey: "navProcurement",
+    icon: Gavel,
+  },
+  {
+    to: "/vacancies",
+    labelKey: "navVacancies",
+    icon: Briefcase,
   },
 ];
 
 const EXPLORE_SUB_LINKS = [
   {
-    to: "/tourism",
-    label: "Tourism",
-    desc: "Heritage sites, wetlands & hotels",
-    icon: Compass,
+    to: "/track",
+    labelKey: "navTrack",
+    icon: ClipboardCheck,
   },
   {
     to: "/documents",
-    label: "Documents",
-    desc: "Directives, forms & public reports",
+    labelKey: "navDocuments",
     icon: FileText,
   },
   {
     to: "/gallery",
-    label: "Gallery",
-    desc: "Civic photography & visual archive",
+    labelKey: "navGallery",
     icon: Images,
   },
 ];
 
-const LANGUAGES = [
-  { code: "EN", label: "English" },
-  { code: "አማ", label: "አማርኛ (Amharic)" },
-  { code: "HD", label: "Hadiyyisa" },
-];
-
 const PRIMARY_NAV_LINKS = [
-  { to: "/", label: "Home", end: true },
-  { to: "/about", label: "About Us" },
-  { to: "/initiatives", label: "Initiatives" },
+  { to: "/", labelKey: "navHome", end: true },
+  { to: "/about", labelKey: "navAbout" },
+  { to: "/initiatives", labelKey: "navInitiatives" },
 ];
 
-const SECONDARY_NAV_LINKS = [
-  { to: "/offices", label: "Offices" },
-  { to: "/services", label: "Services" },
-  { to: "/tourism", label: "Tourism", desktopOnlyXl: true },
-  { to: "/documents", label: "Documents", desktopOnlyXl: true },
-  { to: "/gallery", label: "Gallery", desktopOnlyXl: true },
-  { to: "/contact", label: "Contact" },
+const OFFICES_SUB_LINKS = [
+  {
+    to: "/offices",
+    labelKey: "navSectorOffices",
+    icon: Building2,
+  },
+  {
+    to: "/woredas",
+    labelKey: "navWoredas",
+    icon: MapPinned,
+  },
+];
+
+const CORE_MIDDLE_LINKS = [
+  { to: "/services", labelKey: "navServices" },
+  { to: "/tourism", labelKey: "navTourism" },
 ];
 
 const ALL_MOBILE_AFTER_NEWS = [
-  { to: "/offices", label: "Offices" },
-  { to: "/services", label: "Services" },
-  { to: "/tourism", label: "Tourism" },
-  { to: "/documents", label: "Documents" },
-  { to: "/gallery", label: "Gallery" },
-  { to: "/contact", label: "Contact" },
+  { to: "/services", labelKey: "navServices" },
+  { to: "/tourism", labelKey: "navTourism" },
+  { to: "/track", labelKey: "navTrack" },
+  { to: "/documents", labelKey: "navDocuments" },
+  { to: "/gallery", labelKey: "navGallery" },
+  { to: "/contact", labelKey: "navContact" },
 ];
 
 const Navbar = () => {
+  const { language, setLanguage, t } = useLanguage();
+  const { data } = usePortalData();
   const [hoveredNavKey, setHoveredNavKey] = useState(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [newsDropdownOpen, setNewsDropdownOpen] = useState(false);
+  const [officesDropdownOpen, setOfficesDropdownOpen] = useState(false);
   const [exploreDropdownOpen, setExploreDropdownOpen] = useState(false);
   const [langDropdownOpen, setLangDropdownOpen] = useState(false);
   const [mobileNewsOpen, setMobileNewsOpen] = useState(true);
+  const [mobileOfficesOpen, setMobileOfficesOpen] = useState(true);
   const [scrolled, setScrolled] = useState(false);
-  const [isXlDesktop, setIsXlDesktop] = useState(() =>
-    typeof window !== "undefined" ? window.innerWidth >= 1280 : true
-  );
-  const [logoUrl, setLogoUrl] = useState("");
-  const [language, setLanguage] = useState(() => {
-    try {
-      return localStorage.getItem("hadiya_portal_lang") || "EN";
-    } catch {
-      return "EN";
-    }
-  });
+  const [logoError, setLogoError] = useState(false);
 
   const dropdownRef = useRef(null);
+  const officesRef = useRef(null);
   const exploreRef = useRef(null);
   const langRef = useRef(null);
   const newsTimeoutRef = useRef(null);
+  const officesTimeoutRef = useRef(null);
   const exploreTimeoutRef = useRef(null);
+  const newsHoverTsRef = useRef(0);
+  const officesHoverTsRef = useRef(0);
+  const exploreHoverTsRef = useRef(0);
   const navigate = useNavigate();
   const location = useLocation();
   const shouldReduceMotion = useReducedMotion();
@@ -134,43 +141,31 @@ const Navbar = () => {
     restDelta: 0.001,
   });
 
+  const logoUrl = !logoError ? data?.settings?.logo_url || "" : "";
+
   const isNewsActive =
     location.pathname === "/news" ||
     location.pathname === "/events" ||
-    location.pathname === "/announcements";
+    location.pathname === "/announcements" ||
+    location.pathname.startsWith("/procurement") ||
+    location.pathname.startsWith("/vacancies");
+
+  const isOfficesActive =
+    location.pathname === "/offices" ||
+    location.pathname.startsWith("/offices/") ||
+    location.pathname === "/woredas";
 
   const isExploreActive =
-    location.pathname === "/tourism" ||
+    location.pathname === "/track" ||
     location.pathname === "/documents" ||
     location.pathname === "/gallery";
 
   useEffect(() => {
-    let mounted = true;
-    portalService
-      .getHomeData()
-      .then((data) => {
-        if (mounted && data?.settings?.logo_url) {
-          setLogoUrl(data.settings.logo_url);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    setLogoError(false);
+  }, [data?.settings?.logo_url]);
 
   useEffect(() => {
-    const mq = window.matchMedia("(min-width: 1280px)");
-    const updateMatch = () => setIsXlDesktop(mq.matches);
-    updateMatch();
-    mq.addEventListener("change", updateMatch);
-    return () => mq.removeEventListener("change", updateMatch);
-  }, []);
-
-  useEffect(() => {
-    const onScroll = () => {
-      setScrolled(window.scrollY > 20);
-    };
+    const onScroll = () => setScrolled(window.scrollY > 20);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -181,6 +176,9 @@ const Navbar = () => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setNewsDropdownOpen(false);
       }
+      if (officesRef.current && !officesRef.current.contains(event.target)) {
+        setOfficesDropdownOpen(false);
+      }
       if (exploreRef.current && !exploreRef.current.contains(event.target)) {
         setExploreDropdownOpen(false);
       }
@@ -188,27 +186,36 @@ const Navbar = () => {
         setLangDropdownOpen(false);
       }
     }
+    function handleEscape(event) {
+      if (event.key === "Escape") {
+        setNewsDropdownOpen(false);
+        setOfficesDropdownOpen(false);
+        setExploreDropdownOpen(false);
+        setLangDropdownOpen(false);
+        setMobileOpen(false);
+      }
+    }
     document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
       if (newsTimeoutRef.current) clearTimeout(newsTimeoutRef.current);
+      if (officesTimeoutRef.current) clearTimeout(officesTimeoutRef.current);
       if (exploreTimeoutRef.current) clearTimeout(exploreTimeoutRef.current);
     };
   }, []);
 
   useEffect(() => {
     setNewsDropdownOpen(false);
+    setOfficesDropdownOpen(false);
     setExploreDropdownOpen(false);
     setLangDropdownOpen(false);
     setMobileOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
-    if (mobileOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
+    document.body.style.overflow = mobileOpen ? "hidden" : "";
     return () => {
       document.body.style.overflow = "";
     };
@@ -217,11 +224,28 @@ const Navbar = () => {
   const handleSelectLanguage = (code) => {
     setLanguage(code);
     setLangDropdownOpen(false);
-    try {
-      localStorage.setItem("hadiya_portal_lang", code);
-    } catch {
-      // ignore storage failure
+  };
+
+  const handleNewsClick = () => {
+    // Prevent click right after mouseEnter (< 280ms) from unexpectedly snapping the menu shut
+    if (newsDropdownOpen && Date.now() - newsHoverTsRef.current < 280) {
+      return;
     }
+    setNewsDropdownOpen((prev) => !prev);
+  };
+
+  const handleOfficesClick = () => {
+    if (officesDropdownOpen && Date.now() - officesHoverTsRef.current < 280) {
+      return;
+    }
+    setOfficesDropdownOpen((prev) => !prev);
+  };
+
+  const handleExploreClick = () => {
+    if (exploreDropdownOpen && Date.now() - exploreHoverTsRef.current < 280) {
+      return;
+    }
+    setExploreDropdownOpen((prev) => !prev);
   };
 
   const renderNavLink = (link, extraClass = "") => (
@@ -260,7 +284,7 @@ const Navbar = () => {
               />
             ))}
           <span className="relative z-10 inline-flex items-center gap-1.5">
-            {link.label}
+            {t(link.labelKey)}
           </span>
         </>
       )}
@@ -269,7 +293,6 @@ const Navbar = () => {
 
   return (
     <header className="sticky top-0 z-50 w-full">
-      {/* Unified Header Matching Brand Color */}
       <div
         className={`relative border-b-2 border-[#653D34] bg-[#FFFDF9] text-[#18191C] transition-all duration-300 ${
           scrolled ? "shadow-md" : "shadow-xs"
@@ -290,7 +313,7 @@ const Navbar = () => {
                   src={getUploadsUrl(logoUrl)}
                   alt="Hadiya Zone Emblem"
                   className="h-full w-full object-contain p-1"
-                  onError={() => setLogoUrl("")}
+                  onError={() => setLogoError(true)}
                 />
               ) : (
                 <svg
@@ -312,15 +335,15 @@ const Navbar = () => {
             </div>
             <div className="min-w-0 leading-tight">
               <div className="text-[13px] sm:text-base 2xl:text-lg font-bold tracking-wider text-[#18191C] whitespace-nowrap uppercase">
-                HADIYA ZONE
+                {t("brandZone")}
               </div>
               <div className="text-[9px] sm:text-[10px] font-semibold tracking-[0.16em] sm:tracking-[0.22em] text-[#653D34] whitespace-nowrap uppercase mt-0.5">
-                ADMINISTRATION
+                {t("brandSub")}
               </div>
             </div>
           </Link>
 
-          {/* Center: Crisp Navigation Track */}
+          {/* Center Navigation Track */}
           <nav
             aria-label="Primary navigation"
             onMouseLeave={() => setHoveredNavKey(null)}
@@ -328,13 +351,16 @@ const Navbar = () => {
           >
             {PRIMARY_NAV_LINKS.map((link) => renderNavLink(link))}
 
-            {/* News Dropdown (News, Events, Announcements) */}
+            {/* News Dropdown */}
             <div
               ref={dropdownRef}
               className="relative"
               onMouseEnter={() => {
                 setHoveredNavKey("news");
                 if (newsTimeoutRef.current) clearTimeout(newsTimeoutRef.current);
+                if (!newsDropdownOpen) {
+                  newsHoverTsRef.current = Date.now();
+                }
                 setNewsDropdownOpen(true);
               }}
               onMouseLeave={() => {
@@ -345,7 +371,9 @@ const Navbar = () => {
             >
               <button
                 type="button"
-                onClick={() => setNewsDropdownOpen((prev) => !prev)}
+                onClick={handleNewsClick}
+                aria-haspopup="menu"
+                aria-expanded={newsDropdownOpen}
                 className={`relative whitespace-nowrap inline-flex items-center gap-1 rounded-full px-2.5 2xl:px-3.5 py-1.5 text-[12.5px] xl:text-[13px] 2xl:text-sm transition-colors duration-200 cursor-pointer ${
                   isNewsActive
                     ? "text-white font-medium"
@@ -353,7 +381,6 @@ const Navbar = () => {
                       ? "text-[#971A28] font-medium"
                       : "text-[#18191C] hover:text-[#971A28] font-medium"
                 }`}
-                aria-expanded={newsDropdownOpen}
               >
                 {hoveredNavKey === "news" && !isNewsActive && !shouldReduceMotion && (
                   <motion.span
@@ -373,7 +400,7 @@ const Navbar = () => {
                     />
                   ))}
                 <span className="relative z-10 inline-flex items-center gap-1">
-                  <span>News</span>
+                  <span>{t("navNews")}</span>
                   <ChevronDown
                     size={13}
                     className={`transition-transform duration-200 ${
@@ -390,40 +417,25 @@ const Navbar = () => {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 6, scale: 0.98 }}
                     transition={{ duration: 0.16 }}
-                    className="absolute left-0 top-full mt-3 w-72 rounded-2xl border border-stone-200 bg-white p-2 shadow-xl z-50"
+                    className="absolute left-0 top-full mt-3 w-52 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-xl z-50"
                   >
-                    <div className="space-y-1">
+                    <div className="space-y-0.5">
                       {NEWS_SUB_LINKS.map((sub) => {
-                        const Icon = sub.icon;
-                        const isSubActive = location.pathname === sub.to;
+                        const isSubActive =
+                          location.pathname === sub.to ||
+                          location.pathname.startsWith(`${sub.to}/`);
                         return (
                           <Link
                             key={sub.to}
                             to={sub.to}
                             onClick={() => setNewsDropdownOpen(false)}
-                            className={`flex items-start gap-3 rounded-xl p-2.5 transition ${
+                            className={`block rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                               isSubActive
-                                ? "bg-[#FFF1F2] text-[#653D34]"
-                                : "text-stone-700 hover:bg-stone-50 hover:text-[#653D34]"
+                                ? "bg-[#FFF1F2] text-[#971A28]"
+                                : "text-[#18191C] hover:bg-stone-50 hover:text-[#971A28]"
                             }`}
                           >
-                            <div
-                              className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-                                isSubActive
-                                  ? "bg-[#653D34] text-white"
-                                  : "bg-[#FFFDF9] border border-stone-200 text-[#653D34]"
-                              }`}
-                            >
-                              <Icon size={14} />
-                            </div>
-                            <div>
-                              <div className="text-xs font-semibold leading-tight text-[#18191C]">
-                                {sub.label}
-                              </div>
-                              <div className="text-[11px] text-stone-500 leading-snug mt-0.5 font-normal">
-                                {sub.desc}
-                              </div>
-                            </div>
+                            {t(sub.labelKey)}
                           </Link>
                         );
                       })}
@@ -433,117 +445,196 @@ const Navbar = () => {
               </AnimatePresence>
             </div>
 
-            {SECONDARY_NAV_LINKS.slice(0, 2).map((link) => renderNavLink(link))}
-
-            {isXlDesktop ? (
-              SECONDARY_NAV_LINKS.slice(2, 5).map((link) => renderNavLink(link))
-            ) : (
-              <div
-                ref={exploreRef}
-                className="relative"
-                onMouseEnter={() => {
-                  setHoveredNavKey("explore");
-                  if (exploreTimeoutRef.current) clearTimeout(exploreTimeoutRef.current);
-                  setExploreDropdownOpen(true);
-                }}
-                onMouseLeave={() => {
-                  exploreTimeoutRef.current = setTimeout(() => {
-                    setExploreDropdownOpen(false);
-                  }, 180);
-                }}
+            {/* Offices & Woredas Dropdown */}
+            <div
+              ref={officesRef}
+              className="relative"
+              onMouseEnter={() => {
+                setHoveredNavKey("offices");
+                if (officesTimeoutRef.current) clearTimeout(officesTimeoutRef.current);
+                if (!officesDropdownOpen) {
+                  officesHoverTsRef.current = Date.now();
+                }
+                setOfficesDropdownOpen(true);
+              }}
+              onMouseLeave={() => {
+                officesTimeoutRef.current = setTimeout(() => {
+                  setOfficesDropdownOpen(false);
+                }, 180);
+              }}
+            >
+              <button
+                type="button"
+                onClick={handleOfficesClick}
+                aria-haspopup="menu"
+                aria-expanded={officesDropdownOpen}
+                className={`relative whitespace-nowrap inline-flex items-center gap-1 rounded-full px-2.5 2xl:px-3.5 py-1.5 text-[12.5px] xl:text-[13px] 2xl:text-sm transition-colors duration-200 cursor-pointer ${
+                  isOfficesActive
+                    ? "text-white font-medium"
+                    : hoveredNavKey === "offices"
+                      ? "text-[#971A28] font-medium"
+                      : "text-[#18191C] hover:text-[#971A28] font-medium"
+                }`}
               >
-                <button
-                  type="button"
-                  onClick={() => setExploreDropdownOpen((prev) => !prev)}
-                  className={`relative whitespace-nowrap inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12.5px] transition-colors duration-200 cursor-pointer ${
-                    isExploreActive
-                      ? "text-white font-medium"
-                      : hoveredNavKey === "explore"
-                        ? "text-[#971A28] font-medium"
-                        : "text-[#18191C] hover:text-[#971A28] font-medium"
-                  }`}
-                  aria-expanded={exploreDropdownOpen}
-                >
-                  {hoveredNavKey === "explore" && !isExploreActive && !shouldReduceMotion && (
+                {hoveredNavKey === "offices" && !isOfficesActive && !shouldReduceMotion && (
+                  <motion.span
+                    layoutId="navbarHoverPill"
+                    transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                    className="absolute inset-0 rounded-full bg-white shadow-2xs"
+                  />
+                )}
+                {isOfficesActive &&
+                  (shouldReduceMotion ? (
+                    <span className="absolute inset-0 rounded-full bg-[#971A28] border border-[#E5A124] shadow-xs" />
+                  ) : (
                     <motion.span
-                      layoutId="navbarHoverPill"
+                      layoutId="navbarActivePill"
                       transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                      className="absolute inset-0 rounded-full bg-white shadow-2xs"
+                      className="absolute inset-0 rounded-full bg-[#971A28] border border-[#E5A124] shadow-xs"
                     />
-                  )}
-                  {isExploreActive &&
-                    (shouldReduceMotion ? (
-                      <span className="absolute inset-0 rounded-full bg-[#971A28] border border-[#E5A124] shadow-xs" />
-                    ) : (
-                      <motion.span
-                        layoutId="navbarActivePill"
-                        transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                        className="absolute inset-0 rounded-full bg-[#971A28] border border-[#E5A124] shadow-xs"
-                      />
-                    ))}
-                  <span className="relative z-10 inline-flex items-center gap-1">
-                    <span>Explore</span>
-                    <ChevronDown
-                      size={13}
-                      className={`transition-transform duration-200 ${
-                        exploreDropdownOpen ? "rotate-180" : ""
-                      }`}
+                  ))}
+                <span className="relative z-10 inline-flex items-center gap-1">
+                  <span>{t("navOffices")}</span>
+                  <ChevronDown
+                    size={13}
+                    className={`transition-transform duration-200 ${
+                      officesDropdownOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </span>
+              </button>
+
+              <AnimatePresence>
+                {officesDropdownOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                    transition={{ duration: 0.16 }}
+                    className="absolute left-0 top-full mt-3 w-52 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-xl z-50"
+                  >
+                    <div className="space-y-0.5">
+                      {OFFICES_SUB_LINKS.map((sub) => {
+                        const isSubActive =
+                          sub.to === "/offices"
+                            ? location.pathname.startsWith("/offices")
+                            : location.pathname === sub.to;
+                        return (
+                          <Link
+                            key={sub.to}
+                            to={sub.to}
+                            onClick={() => setOfficesDropdownOpen(false)}
+                            className={`block rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                              isSubActive
+                                ? "bg-[#FFF1F2] text-[#971A28]"
+                                : "text-[#18191C] hover:bg-stone-50 hover:text-[#971A28]"
+                            }`}
+                          >
+                            {t(sub.labelKey)}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {CORE_MIDDLE_LINKS.map((link) => renderNavLink(link))}
+
+            {/* Explore Dropdown (Ticket Status, Documents, Gallery) */}
+            <div
+              ref={exploreRef}
+              className="relative"
+              onMouseEnter={() => {
+                setHoveredNavKey("explore");
+                if (exploreTimeoutRef.current) clearTimeout(exploreTimeoutRef.current);
+                if (!exploreDropdownOpen) {
+                  exploreHoverTsRef.current = Date.now();
+                }
+                setExploreDropdownOpen(true);
+              }}
+              onMouseLeave={() => {
+                exploreTimeoutRef.current = setTimeout(() => {
+                  setExploreDropdownOpen(false);
+                }, 180);
+              }}
+            >
+              <button
+                type="button"
+                onClick={handleExploreClick}
+                aria-haspopup="menu"
+                aria-expanded={exploreDropdownOpen}
+                className={`relative whitespace-nowrap inline-flex items-center gap-1 rounded-full px-2.5 2xl:px-3.5 py-1.5 text-[12.5px] xl:text-[13px] 2xl:text-sm transition-colors duration-200 cursor-pointer ${
+                  isExploreActive
+                    ? "text-white font-medium"
+                    : hoveredNavKey === "explore"
+                      ? "text-[#971A28] font-medium"
+                      : "text-[#18191C] hover:text-[#971A28] font-medium"
+                }`}
+              >
+                {hoveredNavKey === "explore" && !isExploreActive && !shouldReduceMotion && (
+                  <motion.span
+                    layoutId="navbarHoverPill"
+                    transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                    className="absolute inset-0 rounded-full bg-white shadow-2xs"
+                  />
+                )}
+                {isExploreActive &&
+                  (shouldReduceMotion ? (
+                    <span className="absolute inset-0 rounded-full bg-[#971A28] border border-[#E5A124] shadow-xs" />
+                  ) : (
+                    <motion.span
+                      layoutId="navbarActivePill"
+                      transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                      className="absolute inset-0 rounded-full bg-[#971A28] border border-[#E5A124] shadow-xs"
                     />
-                  </span>
-                </button>
+                  ))}
+                <span className="relative z-10 inline-flex items-center gap-1">
+                  <span>{t("navExplore")}</span>
+                  <ChevronDown
+                    size={13}
+                    className={`transition-transform duration-200 ${
+                      exploreDropdownOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </span>
+              </button>
 
-                <AnimatePresence>
-                  {exploreDropdownOpen && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 6, scale: 0.98 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: 6, scale: 0.98 }}
-                      transition={{ duration: 0.16 }}
-                      className="absolute right-0 top-full mt-3 w-64 rounded-2xl border border-stone-200 bg-white p-2 shadow-xl z-50"
-                    >
-                      <div className="space-y-1">
-                        {EXPLORE_SUB_LINKS.map((sub) => {
-                          const Icon = sub.icon;
-                          const isSubActive = location.pathname === sub.to;
-                          return (
-                            <Link
-                              key={sub.to}
-                              to={sub.to}
-                              onClick={() => setExploreDropdownOpen(false)}
-                              className={`flex items-start gap-3 rounded-xl p-2.5 transition ${
-                                isSubActive
-                                  ? "bg-[#FFF1F2] text-[#653D34]"
-                                  : "text-stone-700 hover:bg-stone-50 hover:text-[#653D34]"
-                              }`}
-                            >
-                              <div
-                                className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-                                  isSubActive
-                                    ? "bg-[#653D34] text-white"
-                                    : "bg-[#FFFDF9] border border-stone-200 text-[#653D34]"
-                                }`}
-                              >
-                                <Icon size={14} />
-                              </div>
-                              <div>
-                                <div className="text-xs font-semibold leading-tight text-[#18191C]">
-                                  {sub.label}
-                                </div>
-                                <div className="text-[11px] text-stone-500 leading-snug mt-0.5 font-normal">
-                                  {sub.desc}
-                                </div>
-                              </div>
-                            </Link>
-                          );
-                        })}
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            )}
+              <AnimatePresence>
+                {exploreDropdownOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                    transition={{ duration: 0.16 }}
+                    className="absolute right-0 top-full mt-3 w-48 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-xl z-50"
+                  >
+                    <div className="space-y-0.5">
+                      {EXPLORE_SUB_LINKS.map((sub) => {
+                        const isSubActive = location.pathname === sub.to;
+                        return (
+                          <Link
+                            key={sub.to}
+                            to={sub.to}
+                            onClick={() => setExploreDropdownOpen(false)}
+                            className={`block rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                              isSubActive
+                                ? "bg-[#FFF1F2] text-[#971A28]"
+                                : "text-[#18191C] hover:bg-stone-50 hover:text-[#971A28]"
+                            }`}
+                          >
+                            {t(sub.labelKey)}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
 
-            {renderNavLink(SECONDARY_NAV_LINKS[5])}
+            {renderNavLink({ to: "/contact", labelKey: "navContact" })}
           </nav>
 
           {/* Right Controls */}
@@ -551,8 +642,8 @@ const Navbar = () => {
             <button
               type="button"
               onClick={() => navigate("/search")}
-              aria-label="Search website"
-              title="Search Hadiya Zone portal"
+              aria-label={t("navSearchLabel")}
+              title={t("navSearchLabel")}
               className="flex h-9 w-9 items-center justify-center rounded-full border border-[#653D34]/25 bg-white text-[#18191C] transition hover:border-[#653D34] hover:text-[#653D34] cursor-pointer shrink-0"
             >
               <Search size={16} />
@@ -562,7 +653,7 @@ const Navbar = () => {
               <button
                 type="button"
                 onClick={() => setLangDropdownOpen((prev) => !prev)}
-                aria-label="Select language"
+                aria-label={t("navLanguage")}
                 aria-expanded={langDropdownOpen}
                 className="inline-flex items-center gap-1.5 rounded-full border border-[#653D34]/25 bg-white px-2.5 py-1.5 text-xs font-medium text-[#18191C] transition hover:border-[#653D34] cursor-pointer"
               >
@@ -585,7 +676,7 @@ const Navbar = () => {
                     transition={{ duration: 0.15 }}
                     className="absolute right-0 top-full mt-2.5 w-44 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-xl z-50"
                   >
-                    {LANGUAGES.map((lang) => {
+                    {SUPPORTED_LANGUAGES.map((lang) => {
                       const active = language === lang.code;
                       return (
                         <button
@@ -613,7 +704,7 @@ const Navbar = () => {
               className="inline-flex items-center gap-1.5 rounded-full border border-[#653D34] bg-[#653D34] hover:bg-[#7E1420] px-3 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold tracking-wider text-white shadow-xs transition-all whitespace-nowrap shrink-0"
             >
               <Lock size={12} className="hidden sm:inline-block text-[#E5A124]" />
-              <span>LOG IN</span>
+              <span>{t("navLogin")}</span>
             </Link>
 
             <button
@@ -686,10 +777,10 @@ const Navbar = () => {
                 <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-white px-3 py-2">
                   <span className="inline-flex items-center gap-1.5 text-xs text-stone-600">
                     <Globe size={13} className="text-[#653D34]" />
-                    <span>Language</span>
+                    <span>{t("navLanguage")}</span>
                   </span>
                   <div className="flex items-center gap-1">
-                    {LANGUAGES.map((lang) => (
+                    {SUPPORTED_LANGUAGES.map((lang) => (
                       <button
                         key={lang.code}
                         type="button"
@@ -721,7 +812,7 @@ const Navbar = () => {
                         }`
                       }
                     >
-                      {link.label}
+                      {t(link.labelKey)}
                     </NavLink>
                   ))}
 
@@ -732,7 +823,7 @@ const Navbar = () => {
                       className="w-full flex items-center justify-between px-3.5 py-2.5 text-sm font-medium text-[#18191C] cursor-pointer"
                     >
                       <span className="flex items-center gap-2">
-                        News &amp; Updates
+                        {t("navNews")}
                       </span>
                       <ChevronDown
                         size={15}
@@ -762,7 +853,55 @@ const Navbar = () => {
                                 size={14}
                                 className={isSubActive ? "text-white" : "text-[#653D34]"}
                               />
-                              <span>{sub.label}</span>
+                              <span>{t(sub.labelKey)}</span>
+                            </NavLink>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-stone-200 bg-white overflow-hidden my-1">
+                    <button
+                      type="button"
+                      onClick={() => setMobileOfficesOpen((prev) => !prev)}
+                      className="w-full flex items-center justify-between px-3.5 py-2.5 text-sm font-medium text-[#18191C] cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        {t("navOffices")}
+                      </span>
+                      <ChevronDown
+                        size={15}
+                        className={`transition-transform duration-200 ${
+                          mobileOfficesOpen ? "rotate-180 text-[#653D34]" : "text-stone-400"
+                        }`}
+                      />
+                    </button>
+
+                    {mobileOfficesOpen && (
+                      <div className="border-t border-stone-200 bg-[#FAFAFA] px-2 py-1.5 space-y-1">
+                        {OFFICES_SUB_LINKS.map((sub) => {
+                          const Icon = sub.icon;
+                          const isSubActive =
+                            sub.to === "/offices"
+                              ? location.pathname.startsWith("/offices")
+                              : location.pathname === sub.to;
+                          return (
+                            <NavLink
+                              key={sub.to}
+                              to={sub.to}
+                              onClick={() => setMobileOpen(false)}
+                              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition ${
+                                isSubActive
+                                  ? "bg-[#971A28] text-white font-medium"
+                                  : "text-stone-700 hover:bg-stone-100 font-normal"
+                              }`}
+                            >
+                              <Icon
+                                size={14}
+                                className={isSubActive ? "text-white" : "text-[#653D34]"}
+                              />
+                              <span>{t(sub.labelKey)}</span>
                             </NavLink>
                           );
                         })}
@@ -783,7 +922,7 @@ const Navbar = () => {
                         }`
                       }
                     >
-                      {link.label}
+                      {t(link.labelKey)}
                     </NavLink>
                   ))}
                 </div>
@@ -796,7 +935,7 @@ const Navbar = () => {
                   className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-full border border-[#653D34] bg-[#653D34] hover:bg-[#7E1420] text-white font-medium text-xs tracking-wider uppercase transition shadow-xs"
                 >
                   <Lock size={13} className="text-[#E5A124]" />
-                  <span>Administrator Log In</span>
+                  <span>{t("navAdminLogin")}</span>
                 </Link>
                 <div className="mt-3 text-center text-[11px] text-stone-500">
                   Hadiya Zone Administration © {new Date().getFullYear()}

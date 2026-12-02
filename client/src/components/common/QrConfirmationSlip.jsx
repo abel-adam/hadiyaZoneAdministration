@@ -12,6 +12,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
+import { toEthiopianDate } from "../../utils/ethiopianCalendar";
+
 export default function QrConfirmationSlip({ slip, onClose }) {
   const [qrDataUrl, setQrDataUrl] = useState("");
 
@@ -21,13 +23,13 @@ export default function QrConfirmationSlip({ slip, onClose }) {
   useEffect(() => {
     if (!primaryCode) return;
     let active = true;
-    const trackUrl =
+    const verifyUrl =
       typeof window !== "undefined"
-        ? `${window.location.origin}/track/${primaryCode}`
-        : `https://hadiyazone.gov.et/track/${primaryCode}`;
+        ? `${window.location.origin}/verify/${primaryCode}`
+        : `https://hadiyazone.gov.et/verify/${primaryCode}`;
     const payload = slip?.qrVerificationHash
-      ? `${trackUrl}#${slip.qrVerificationHash}`
-      : trackUrl;
+      ? `${verifyUrl}?hash=${slip.qrVerificationHash}`
+      : verifyUrl;
 
     QRCode.toDataURL(payload, {
       width: 196,
@@ -57,26 +59,24 @@ export default function QrConfirmationSlip({ slip, onClose }) {
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-lg overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-2xl print:max-w-full print:border print:shadow-none"
       >
-        {/* Top Crimson Official Header */}
-        <div className="flex items-start justify-between gap-4 bg-[#181B20] px-6 py-5 text-white">
+        {/* Clean Confirmation Header */}
+        <div className="flex items-start justify-between gap-4 border-b border-stone-200 bg-white px-6 py-4">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-400">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
               <CheckCircle2 size={22} />
             </span>
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
-                Hadiya Zone Official E-Receipt
-              </p>
-              <h3 className="text-base font-extrabold text-white">
+              <h3 className="text-base font-bold text-stone-900">
                 Digital Confirmation &amp; Office Pass
               </h3>
+              <p className="text-xs text-stone-500">Hadiya Zone Administration</p>
             </div>
           </div>
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-stone-400 hover:bg-white/10 hover:text-white print:hidden cursor-pointer"
+              className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700 print:hidden cursor-pointer"
               aria-label="Close receipt"
             >
               <X size={18} />
@@ -167,6 +167,11 @@ export default function QrConfirmationSlip({ slip, onClose }) {
                 <span className="font-bold text-right text-emerald-700">
                   {String(slip.appointmentDate || slip.date).slice(0, 10)} •{" "}
                   {slip.timeSlot}
+                  {toEthiopianDate(slip.appointmentDate || slip.date)?.ecFormatted && (
+                    <span className="block text-[10px] font-semibold text-[#971A28]">
+                      {toEthiopianDate(slip.appointmentDate || slip.date).ecFormatted}
+                    </span>
+                  )}
                 </span>
               </div>
             )}
@@ -181,8 +186,8 @@ export default function QrConfirmationSlip({ slip, onClose }) {
 
           <p className="text-[11px] leading-relaxed text-stone-500">
             Save or print this confirmation slip. Present this QR pass at the
-            responsible Hadiya Zone sector desk in Hosaena, or monitor progress online
-            anytime.
+            responsible Hadiya Zone office desk in Hosaena, or verify its authenticity
+            anytime via <span className="font-mono text-stone-700">/verify/{primaryCode}</span>.
           </p>
 
           {/* Footer Actions */}
@@ -196,14 +201,25 @@ export default function QrConfirmationSlip({ slip, onClose }) {
               <span>Print Receipt / Pass</span>
             </button>
 
-            <Link
-              to={`/track/${primaryCode}`}
-              onClick={onClose}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#971A28] px-4 py-2 text-xs font-bold text-white hover:bg-[#7E1420] transition"
-            >
-              <span>Track Live Status</span>
-              <ArrowRight size={13} />
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link
+                to={`/verify/${primaryCode}`}
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition"
+              >
+                <ShieldCheck size={13} />
+                <span>Verify Seal</span>
+              </Link>
+
+              <Link
+                to={`/track/${primaryCode}`}
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#971A28] px-4 py-2 text-xs font-bold text-white hover:bg-[#7E1420] transition"
+              >
+                <span>Track Live Status</span>
+                <ArrowRight size={13} />
+              </Link>
+            </div>
           </div>
         </div>
       </div>
