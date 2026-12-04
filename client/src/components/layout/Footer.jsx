@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Landmark, MapPin, Phone, Mail } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext";
 import { usePortalData } from "../../context/PortalDataContext";
+import { getCurrentEcYearLabel } from "../../utils/ethiopianCalendar";
 
 const SOCIAL_ICON_DEFS = [
   {
@@ -45,7 +46,7 @@ const SOCIAL_ICON_DEFS = [
 ];
 
 const Footer = () => {
-  const { t } = useLanguage();
+  const { t, apiLang } = useLanguage();
   const { data } = usePortalData();
   const settings = data?.settings || {};
   const offices = Array.isArray(data?.offices) ? data.offices : [];
@@ -199,7 +200,7 @@ const Footer = () => {
       <div className="border-t border-stone-700 bg-[#121417]">
         <div className="mx-auto flex max-w-[1240px] flex-col items-center justify-between gap-3 px-4 py-4 text-xs text-stone-300 sm:flex-row sm:px-6 font-normal">
           <span>
-            © {new Date().getFullYear()} {portalName}. All Rights Reserved.
+            © {getCurrentEcYearLabel(apiLang)} {portalName}. All Rights Reserved.
           </span>
           <div className="flex flex-wrap items-center gap-4">
             <Link to="/about" className="hover:text-[#E5A124]">
