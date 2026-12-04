@@ -2449,4 +2449,80 @@ describe("Hadiya Zone Administration API & Security Suite", () => {
     assert.equal(procRes.status, 200);
     assert.ok(Array.isArray(procRes.data?.tenders));
   });
+
+  it("manages multilingual About Page sections from admin and serves localized public sections", async () => {
+    // 1. Public endpoint serves seeded sections in EN, AM, and HDY
+    const pubEn = await apiJson("/api/public/about?lang=en");
+    assert.equal(pubEn.status, 200);
+    assert.ok(Array.isArray(pubEn.data?.data) && pubEn.data.data.length >= 5);
+
+    const pubAm = await apiJson("/api/public/about?lang=am");
+    assert.equal(pubAm.status, 200);
+    assert.ok(pubAm.data.data.some((s) => /ሀዲያ|ራዕያችን/.test(s.title || "")));
+
+    const pubHdy = await apiJson("/api/public/about?lang=hdy");
+    assert.equal(pubHdy.status, 200);
+    assert.ok(pubHdy.data.data.some((s) => /Hadiyyi|Lophphoo/.test(s.title || "")));
+
+    // 2. Department Officer cannot manage About Page sections (403)
+    const deptCreate = await apiJson("/api/admin/about", {
+      method: "POST",
+      token: dept3OfficerToken,
+      body: { title: "Unauthorized About", body: "Should fail" },
+    });
+    assert.equal(deptCreate.status, 403);
+
+    // 3. Communication Officer / Super Admin can create, update, and delete multilingual About sections
+    const created = await apiJson("/api/admin/about", {
+      method: "POST",
+      token: commEditorToken,
+      body: {
+        layoutType: "TEXT_ONLY",
+        sortOrder: 99,
+        status: "PUBLISHED",
+        eyebrow: `QA Tag ${cleanup.runSuffix}`,
+        title: `QA About Section ${cleanup.runSuffix}`,
+        body: "English test body paragraph.",
+        highlights: [{ value: "100%", label: "Digital" }],
+        translations: {
+          am: {
+            eyebrow: "የሙከራ መለያ",
+            title: `የሙከራ ክፍል ${cleanup.runSuffix}`,
+            body: "የአማርኛ ሙከራ ጽሑፍ።",
+          },
+          hdy: {
+            eyebrow: "QA Hdy Tag",
+            title: `QA Hadiyyisa ${cleanup.runSuffix}`,
+            body: "Hadiyyisa QA qoricha.",
+          },
+        },
+      },
+    });
+    assert.equal(created.status, 201);
+    const createdId = created.data?.data?.id;
+    assert.ok(createdId);
+
+    const checkAm = await apiJson("/api/public/about?lang=am");
+    assert.ok(checkAm.data.data.some((s) => s.title === `የሙከራ ክፍል ${cleanup.runSuffix}`));
+
+    const updated = await apiJson(`/api/admin/about/${createdId}`, {
+      method: "PUT",
+      token: superAdminToken,
+      body: {
+        title: `QA Updated About ${cleanup.runSuffix}`,
+        status: "DRAFT",
+      },
+    });
+    assert.equal(updated.status, 200);
+
+    // Draft should no longer appear publicly
+    const checkDraft = await apiJson("/api/public/about?lang=en");
+    assert.ok(!checkDraft.data.data.some((s) => s.id === createdId));
+
+    const delRes = await apiJson(`/api/admin/about/${createdId}`, {
+      method: "DELETE",
+      token: superAdminToken,
+    });
+    assert.equal(delRes.status, 200);
+  });
 });
