@@ -24,6 +24,12 @@ import {
 import { motion } from "framer-motion";
 import { portalApi } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import { useLanguage } from "../../context/LanguageContext";
+import {
+  toEthiopianDate,
+  formatEcDate,
+  formatEcDateTime,
+} from "../../utils/ethiopianCalendar";
 import ScheduleCalendar from "../../components/common/ScheduleCalendar";
 import { getTodayLocalDateStr } from "../../utils/dateSchedule";
 import { exportToCsv, printExecutiveReport } from "../../utils/exportReport";
@@ -86,6 +92,7 @@ function isReviewOrSubmissionAudit(log) {
  */
 export default function DashboardOverview({ onNavigateTab }) {
   const { user } = useAuth();
+  const { apiLang } = useLanguage();
   const role = user?.role || "SUPER_ADMIN";
   const isSuperAdmin = role === "SUPER_ADMIN";
   const isCommOfficer = role === "COMMUNICATION_OFFICER";
@@ -302,7 +309,14 @@ export default function DashboardOverview({ onNavigateTab }) {
       for (let i = 11; i >= 0; i--) {
         const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
         const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-        const label = d.toLocaleDateString("en-US", { month: "short" });
+        const ec = toEthiopianDate(`${ym}-15`);
+        const label = ec
+          ? apiLang === "am"
+            ? ec.ecMonthNameAm
+            : apiLang === "hdy"
+              ? ec.ecMonthNameHd.slice(0, 4)
+              : ec.ecMonthName.slice(0, 4)
+          : d.toLocaleDateString("en-US", { month: "short" });
         const count = normalizedEntries
           .filter((e) => String(e.dateStr || "").startsWith(ym))
           .reduce((sum, e) => sum + e.count, 0);
@@ -318,7 +332,10 @@ export default function DashboardOverview({ onNavigateTab }) {
         .forEach((e) => {
           const d = new Date(`${e.dateStr}T12:00:00Z`);
           if (Number.isNaN(d.getTime())) return;
-          const key = `${d.toLocaleDateString("en-US", { month: "short" })} '${String(d.getFullYear()).slice(-2)}`;
+          const ec = toEthiopianDate(e.dateStr);
+          const key = ec
+            ? `${(apiLang === "am" ? ec.ecMonthNameAm : ec.ecMonthName.slice(0, 3))} '${String(ec.ecYear).slice(-2)}`
+            : `${d.toLocaleDateString("en-US", { month: "short" })} '${String(d.getFullYear()).slice(-2)}`;
           grouped[key] = (grouped[key] || 0) + e.count;
         });
       const entries = Object.entries(grouped).slice(-12);
@@ -333,7 +350,7 @@ export default function DashboardOverview({ onNavigateTab }) {
       const d = new Date(now);
       d.setDate(d.getDate() - i);
       const dateStr = d.toISOString().split("T")[0];
-      const label = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const label = formatEcDate(dateStr, apiLang, { short: true });
       const count = normalizedEntries
         .filter((e) => e.dateStr === dateStr)
         .reduce((sum, e) => sum + e.count, 0);
@@ -778,7 +795,7 @@ export default function DashboardOverview({ onNavigateTab }) {
         </p>
         <h1 className="text-xl font-extrabold text-stone-900">{heroConfig.title}</h1>
         <p className="text-xs text-stone-600">
-          Prepared for: {user?.fullName || "Administrator"} ({formatRoleLabel(role)}) • Generated {new Date().toLocaleString()}
+          Prepared for: {user?.fullName || "Administrator"} ({formatRoleLabel(role)}) • Generated {formatEcDateTime(new Date(), apiLang)}
         </p>
       </div>
 
@@ -1308,7 +1325,7 @@ export default function DashboardOverview({ onNavigateTab }) {
                       <div className="min-w-0">
                         <p className="font-bold text-stone-900 truncate">{a.citizen_name}</p>
                         <p className="text-stone-500 truncate">
-                          {String(a.appointment_date).slice(0, 10)} • {a.time_slot}
+                          {formatEcDate(a.appointment_date, apiLang)} • {a.time_slot}
                         </p>
                       </div>
                       <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 text-[10px] font-bold shrink-0">
