@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import DualDateBadge from "../../components/common/DualDateBadge";
 import ScheduleCalendar from "../../components/common/ScheduleCalendar";
+import { formatEcDate, formatEcDateTime } from "../../utils/ethiopianCalendar";
 
 export function ServiceRequestDetailModal({
   selectedReq,
@@ -362,7 +363,7 @@ export function AppointmentDetailModal({
             <div>
               <span className="text-stone-400 font-semibold block">Scheduled Date &amp; Slot</span>
               <span className="font-bold text-emerald-800">
-                {String(selectedApt.appointment_date).slice(0, 10)} • {selectedApt.time_slot}
+                {formatEcDate(selectedApt.appointment_date)} • {selectedApt.time_slot}
               </span>
             </div>
             <div>
@@ -407,7 +408,7 @@ export function AppointmentDetailModal({
               </p>
               {selectedApt.responded_at && (
                 <span className="text-[10px] text-stone-500">
-                  First responded {new Date(selectedApt.responded_at).toLocaleString()}
+                  First responded {formatEcDateTime(selectedApt.responded_at)}
                 </span>
               )}
             </div>
@@ -440,7 +441,7 @@ export function AppointmentDetailModal({
                         </span>
                       </span>
                       <span className="text-stone-400">
-                        {new Date(r.created_at).toLocaleString()}
+                        {formatEcDateTime(r.created_at)}
                       </span>
                     </div>
                     <p className="text-stone-700 whitespace-pre-line">{r.response_text}</p>
