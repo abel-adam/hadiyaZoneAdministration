@@ -14,12 +14,13 @@ import {
   CalendarClock,
   GraduationCap,
   Building2,
-  ExternalLink,
 } from "lucide-react";
 import { portalApi } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import DualDateBadge from "../../components/common/DualDateBadge";
+import EthiopianDateInput from "../../components/common/EthiopianDateInput";
+import { formatEcDate } from "../../utils/ethiopianCalendar";
 import { getNowLocalDateTimeStr } from "../../utils/dateSchedule";
 import { exportToCsv } from "../../utils/exportReport";
 
@@ -679,7 +680,7 @@ export default function VacanciesManagementPage() {
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <CalendarClock size={13} className="text-amber-700" />
-                    Closes {new Date(v.deadline_at).toLocaleDateString()}
+                    Closes {formatEcDate(v.deadline_at)}
                   </span>
                 </div>
                 <p className="text-xs text-stone-600 line-clamp-2">{v.summary}</p>
@@ -836,12 +837,11 @@ export default function VacanciesManagementPage() {
                   <label className="block font-bold text-stone-700 mb-1">
                     Interview Date &amp; Time (Optional)
                   </label>
-                  <input
-                    type="datetime-local"
+                  <EthiopianDateInput
+                    includeTime
                     min={getNowLocalDateTimeStr()}
                     value={interviewDate}
-                    onChange={(e) => setInterviewDate(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                    onChange={(val) => setInterviewDate(val)}
                   />
                 </div>
 
@@ -1033,13 +1033,12 @@ export default function VacanciesManagementPage() {
 
                 <div>
                   <label className="block font-bold text-stone-700 mb-1">Application Deadline *</label>
-                  <input
+                  <EthiopianDateInput
                     required
-                    type="datetime-local"
+                    includeTime
                     min={!editingVacancy && vacForm.status === "OPEN" ? getNowLocalDateTimeStr() : undefined}
                     value={vacForm.deadlineAt}
-                    onChange={(e) => setVacForm({ ...vacForm, deadlineAt: e.target.value })}
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2"
+                    onChange={(val) => setVacForm({ ...vacForm, deadlineAt: val })}
                   />
                 </div>
 
