@@ -1,7 +1,15 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { validatePasswordPolicy } from "../src/utils/passwordPolicy.js";
-import { toEthiopianDate } from "../src/utils/ethiopianCalendar.js";
+import {
+  toEthiopianDate,
+  ethiopianToGcIso,
+  isEthiopianLeapYear,
+  getEthiopianDaysInMonth,
+  formatCalendarDate,
+  formatEcDate,
+  getCurrentEcYearLabel,
+} from "../src/utils/ethiopianCalendar.js";
 import { isWeekendDateStr, toLocalDateStr } from "../src/utils/dateSchedule.js";
 import { getUserPermissions, hasPerm, hasAnyPerm } from "../src/utils/adminPermissions.js";
 import { OFFICE_SECTOR_CATEGORIES, PUBLIC_SECTOR_TABS } from "../src/constants/sectors.js";
@@ -21,6 +29,22 @@ describe("Client Utility & RBAC Contract Suite", () => {
     assert.equal(ec.ecMonth, 1);
     assert.equal(ec.ecDay, 1);
     assert.equal(ec.ecMonthName, "Meskerem");
+
+    // Reverse EC -> GC round-trip across normal and leap Pagume dates
+    assert.equal(ethiopianToGcIso(2019, 1, 1), "2026-09-11");
+    assert.equal(isEthiopianLeapYear(2019), true);
+    assert.equal(getEthiopianDaysInMonth(2019, 13), 6);
+    assert.equal(getEthiopianDaysInMonth(2018, 13), 5);
+    assert.equal(ethiopianToGcIso(2019, 13, 6), "2027-09-11");
+    assert.equal(ethiopianToGcIso(2020, 1, 1), "2027-09-12");
+
+    // Multilingual Ethiopian date formatting
+    assert.match(formatEcDate("2026-09-11", "en"), /Meskerem 1, 2019 E\.C\./);
+    assert.match(formatEcDate("2026-09-11", "am"), /መስከረም 1፣ 2019 ዓ\.ም/);
+    assert.match(formatEcDate("2026-09-11", "hdy"), /Meskerema 1, 2019 E\.C\./);
+    assert.match(formatCalendarDate("2026-09-11", { mode: "DUAL", lang: "en" }), /Sep 11, 2026/);
+    assert.match(getCurrentEcYearLabel("en"), /E\.C\.$/);
+    assert.match(getCurrentEcYearLabel("am"), /ዓ\.ም$/);
   });
 
   it("identifies weekends and formats local ISO dates cleanly", () => {
