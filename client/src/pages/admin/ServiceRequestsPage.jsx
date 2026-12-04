@@ -8,12 +8,10 @@ import {
   Eye,
   X,
   CheckCircle2,
-  AlertCircle,
   Clock,
   Building2,
   List,
   CalendarDays,
-  Send,
   MessageSquare,
   AlertTriangle,
   Printer,
@@ -25,6 +23,8 @@ import { portalApi } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import ScheduleCalendar from "../../components/common/ScheduleCalendar";
 import DualDateBadge from "../../components/common/DualDateBadge";
+import EthiopianDateInput from "../../components/common/EthiopianDateInput";
+import { formatEcDate } from "../../utils/ethiopianCalendar";
 import { getTodayLocalDateStr, getNextBusinessDateStr } from "../../utils/dateSchedule";
 import { exportToCsv, printExecutiveLetterheadSummary } from "../../utils/exportReport";
 import { hasPerm } from "../../utils/adminPermissions";
@@ -1213,17 +1213,17 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
                     </p>
                   </div>
 
-                  <form onSubmit={handleAddHolidayBlock} className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
-                    <input
-                      type="date"
-                      required
-                      min={getTodayLocalDateStr()}
-                      value={holidayForm.holidayDate}
-                      onChange={(e) =>
-                        setHolidayForm((prev) => ({ ...prev, holidayDate: e.target.value }))
-                      }
-                      className="sm:col-span-4 rounded-xl border border-stone-300 bg-white px-3 py-2 font-semibold"
-                    />
+                  <form onSubmit={handleAddHolidayBlock} className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs items-start">
+                    <div className="sm:col-span-5">
+                      <EthiopianDateInput
+                        required
+                        min={getTodayLocalDateStr()}
+                        value={holidayForm.holidayDate}
+                        onChange={(val) =>
+                          setHolidayForm((prev) => ({ ...prev, holidayDate: val }))
+                        }
+                      />
+                    </div>
                     <input
                       type="text"
                       required
@@ -1233,7 +1233,7 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
                       onChange={(e) =>
                         setHolidayForm((prev) => ({ ...prev, reason: e.target.value }))
                       }
-                      className="sm:col-span-5 rounded-xl border border-stone-300 bg-white px-3 py-2"
+                      className="sm:col-span-4 rounded-xl border border-stone-300 bg-white px-3 py-2"
                     />
                     <button
                       type="submit"
@@ -1257,8 +1257,8 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
                           className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs"
                         >
                           <div>
-                            <span className="font-mono font-bold text-[#971A28]">
-                              {h.holiday_date}
+                            <span className="font-bold text-[#971A28]">
+                              {formatEcDate(h.holiday_date)}
                             </span>
                             {h.isZoneWide && (
                               <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
@@ -1425,7 +1425,7 @@ export default function ServiceRequestsPage({ initialTab = "REQUESTS" }) {
                           </td>
                           <td className="py-4 px-4 whitespace-nowrap">
                             <p className="font-bold text-[#141414]">
-                              {String(apt.appointment_date).slice(0, 10)}
+                              {formatEcDate(apt.appointment_date)}
                             </p>
                             <p className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
                               <Clock className="w-3 h-3" /> {apt.time_slot}
