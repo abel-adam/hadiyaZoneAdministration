@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
 import {
-  Gavel,
   Search,
   Loader2,
   Download,
