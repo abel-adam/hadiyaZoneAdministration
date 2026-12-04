@@ -10,6 +10,7 @@ import {
 import ImageLightbox from "../common/ImageLightbox";
 import { getUploadsUrl } from "../../services/portalService";
 import { useLanguage } from "../../context/LanguageContext";
+import { formatEcDate } from "../../utils/ethiopianCalendar";
 
 const EASE_AUTHORITATIVE = [0.22, 1, 0.36, 1];
 
@@ -19,7 +20,7 @@ const DEFAULT_NEWS_IMAGES = [
 ];
 
 export const EditorialNewsSection = ({ news = [] }) => {
-  const { t } = useLanguage();
+  const { t, apiLang } = useLanguage();
   const shouldReduceMotion = useReducedMotion();
   const [isFeedHovered, setIsFeedHovered] = useState(false);
   const [lightboxImage, setLightboxImage] = useState(null);
@@ -29,7 +30,7 @@ export const EditorialNewsSection = ({ news = [] }) => {
     return news.filter((item) => item && (item.title || item.name));
   }, [news]);
 
-  // Left column: 2 larger horizontal news cards
+  // Left column: 2 larger borderless editorial stories
   const leftStories = useMemo(() => {
     return validNews.slice(0, 2);
   }, [validNews]);
@@ -77,11 +78,11 @@ export const EditorialNewsSection = ({ news = [] }) => {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-stretch">
-          {/* LEFT COLUMN (8 cols): Larger Two Horizontal News Cards with Clean Photos, Text & Read More */}
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 items-stretch">
+          {/* LEFT COLUMN (8 cols): Two Borderless Editorial Stories */}
           <div className="lg:col-span-8">
             <div
-              className={`grid grid-cols-1 gap-6 h-full ${
+              className={`grid grid-cols-1 gap-8 h-full ${
                 leftStories.length > 1 ? "sm:grid-cols-2" : ""
               }`}
             >
@@ -103,62 +104,56 @@ export const EditorialNewsSection = ({ news = [] }) => {
                       delay: idx * 0.08,
                       ease: EASE_AUTHORITATIVE,
                     }}
-                    className="group flex h-full flex-col overflow-hidden rounded-[26px] border border-stone-200 bg-white shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-[#971A28]/40 hover:shadow-xl"
+                    className="group flex h-full flex-col justify-between border-b border-stone-200 pb-6"
                   >
-                    {/* Clean Photo (no text or badges over the image) */}
-                    <div className="relative h-64 sm:h-72 w-full shrink-0 overflow-hidden bg-stone-200">
-                      <img
-                        src={resolvedImg}
-                        alt={story.title}
-                        loading="lazy"
-                        onClick={() =>
-                          setLightboxImage({
-                            src: resolvedImg,
-                            title: story.title,
-                            category: story.category || "Official News",
-                          })
-                        }
-                        className="h-full w-full object-cover cursor-zoom-in transition-transform duration-500 group-hover:scale-105"
-                      />
+                    <div>
+                      <div className="relative mb-4 h-56 sm:h-60 w-full shrink-0 overflow-hidden rounded-2xl bg-stone-200">
+                        <img
+                          src={resolvedImg}
+                          alt={story.title}
+                          loading="lazy"
+                          onClick={() =>
+                            setLightboxImage({
+                              src: resolvedImg,
+                              title: story.title,
+                              category: story.category || "Official News",
+                            })
+                          }
+                          className="h-full w-full object-cover cursor-zoom-in transition-transform duration-500 group-hover:scale-105"
+                        />
+                      </div>
+
+                      <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-stone-500">
+                        <Calendar size={12} className="text-[#971A28]" />
+                        <span>
+                          {story.published_at
+                            ? formatEcDate(story.published_at, apiLang)
+                            : "Official Dispatch"}
+                        </span>
+                      </div>
+
+                      <h3 className="text-lg sm:text-xl font-bold text-[#141517] leading-snug line-clamp-2 group-hover:text-[#971A28] transition-colors">
+                        <Link to={`/news/${story.slug || story.id}`}>
+                          {story.title}
+                        </Link>
+                      </h3>
+
+                      <p className="mt-2.5 line-clamp-3 text-sm leading-relaxed text-stone-600 font-normal">
+                        {story.summary || story.content || story.body}
+                      </p>
                     </div>
 
-                    {/* Card Text & Read More */}
-                    <div className="flex flex-1 flex-col justify-between p-6 sm:p-7">
-                      <div>
-                        <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold text-stone-500">
-                          <Calendar size={12} className="text-[#971A28]" />
-                          <span>
-                            {story.published_at
-                              ? new Date(story.published_at).toLocaleDateString("en-US", {
-                                  year: "numeric",
-                                  month: "short",
-                                  day: "numeric",
-                                })
-                              : "Official Dispatch"}
-                          </span>
-                        </div>
-
-                        <h3 className="text-lg sm:text-xl font-bold text-[#141517] leading-snug line-clamp-2 group-hover:text-[#971A28] transition-colors">
-                          {story.title}
-                        </h3>
-
-                        <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-stone-600 font-normal">
-                          {story.summary || story.content || story.body}
-                        </p>
-                      </div>
-
-                      <div className="mt-5 pt-4 border-t border-stone-100">
-                        <Link
-                          to={`/news/${story.slug || story.id}`}
-                          className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#971A28] hover:text-[#7E1420] transition"
-                        >
-                          <span>{readMoreLabel}</span>
-                          <ArrowRight
-                            size={14}
-                            className="transition-transform duration-300 group-hover:translate-x-1"
-                          />
-                        </Link>
-                      </div>
+                    <div className="mt-4 pt-2">
+                      <Link
+                        to={`/news/${story.slug || story.id}`}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#971A28] hover:text-[#7E1420] transition"
+                      >
+                        <span>{readMoreLabel}</span>
+                        <ArrowRight
+                          size={14}
+                          className="transition-transform duration-300 group-hover:translate-x-1"
+                        />
+                      </Link>
                     </div>
                   </motion.article>
                 );
@@ -166,9 +161,9 @@ export const EditorialNewsSection = ({ news = [] }) => {
             </div>
           </div>
 
-          {/* RIGHT COLUMN (4 cols - smaller): Continuous Bottom-to-Up Promo Ticker Feed */}
-          <div className="lg:col-span-4 flex flex-col">
-            <div className="rounded-[24px] border border-stone-200 bg-white p-4 sm:p-5 shadow-xs flex flex-col h-full justify-between">
+          {/* RIGHT COLUMN (4 cols): Borderless Continuous Press Ticker Feed */}
+          <div className="lg:col-span-4 flex flex-col lg:border-l lg:border-stone-200 lg:pl-7">
+            <div className="flex flex-col h-full justify-between">
               <div className="flex flex-col flex-1 min-h-0">
                 <div className="mb-3.5 flex items-center justify-between pb-2.5 border-b border-stone-200 shrink-0">
                   <div className="flex items-center gap-2">
@@ -183,22 +178,22 @@ export const EditorialNewsSection = ({ news = [] }) => {
                 </div>
 
                 <div
-                  className="relative h-[370px] sm:h-[400px] overflow-hidden"
+                  className="relative h-[360px] sm:h-[380px] overflow-hidden"
                   onMouseEnter={() => setIsFeedHovered(true)}
                   onMouseLeave={() => setIsFeedHovered(false)}
                 >
-                  {/* Soft top & bottom fade masks */}
+                  {/* Soft top & bottom fade masks matching #FAFAFA */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-0 z-10 h-5 bg-gradient-to-b from-white to-transparent"
+                    className="pointer-events-none absolute inset-x-0 top-0 z-10 h-5 bg-gradient-to-b from-[#FAFAFA] to-transparent"
                   />
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-6 bg-gradient-to-t from-white to-transparent"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-6 bg-gradient-to-t from-[#FAFAFA] to-transparent"
                   />
 
                   <div
-                    className="flex flex-col gap-3 pb-3"
+                    className="flex flex-col divide-y divide-stone-200/80"
                     style={
                       shouldScroll
                         ? {
@@ -220,9 +215,9 @@ export const EditorialNewsSection = ({ news = [] }) => {
                           <Link
                             key={`${post.id || idx}-${idx}`}
                             to={`/news/${post.slug || post.id}`}
-                            className="group flex items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3 transition-all duration-300 hover:border-[#971A28] hover:shadow-md shrink-0"
+                            className="group flex items-center gap-3.5 py-3.5 transition-opacity hover:opacity-85 shrink-0"
                           >
-                            <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-stone-200 shadow-xs">
+                            <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-stone-200">
                               <img
                                 src={getUploadsUrl(postImg)}
                                 alt={post.title}
@@ -234,10 +229,7 @@ export const EditorialNewsSection = ({ news = [] }) => {
                             <div className="min-w-0 flex-1">
                               <span className="block text-[11px] text-stone-500 mb-0.5">
                                 {post.published_at
-                                  ? new Date(post.published_at).toLocaleDateString("en-US", {
-                                      month: "short",
-                                      day: "numeric",
-                                    })
+                                  ? formatEcDate(post.published_at, apiLang, { short: true })
                                   : ""}
                               </span>
 
