@@ -11,6 +11,7 @@ import {
 import { motion } from "framer-motion";
 import { cardVariants } from "./KpiCard";
 import { DonutRingChart, RadialGaugeRing } from "./AnalyticsCharts";
+import { formatEcDate } from "../../../utils/ethiopianCalendar";
 
 const STATUS_DOT_HEX = {
   "bg-amber-500": "#F59E0B",
@@ -149,7 +150,7 @@ export function CommActionQueueCard({
                 </span>
                 <span className="text-xs text-stone-400 font-normal">
                   {item.created_at
-                    ? new Date(item.created_at).toLocaleDateString()
+                    ? formatEcDate(item.created_at, "en", { short: true })
                     : "Pending"}
                 </span>
               </div>
@@ -468,12 +469,7 @@ export function RecentZoneCommunicationsCard({
 
               <span className="text-xs font-normal text-stone-400 whitespace-nowrap shrink-0">
                 {item.updated_at || item.created_at
-                  ? new Date(
-                      item.updated_at || item.created_at,
-                    ).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                    })
+                  ? formatEcDate(item.updated_at || item.created_at, "en", { short: true })
                   : "Recent"}
               </span>
             </motion.div>
@@ -599,10 +595,7 @@ export function BottomActivityRow({
 
                   <span className="text-xs font-normal text-stone-400 whitespace-nowrap shrink-0">
                     {log.created_at
-                      ? new Date(log.created_at).toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                        })
+                      ? formatEcDate(log.created_at, "en", { short: true })
                       : "Recent"}
                   </span>
                 </motion.div>
@@ -1089,7 +1082,7 @@ export function CommEditorialAnalyticsCard({ analytics, onNavigateTab }) {
               >
                 <span className="font-semibold text-stone-900 truncate">{ex.title}</span>
                 <span className="font-mono text-[10px] font-bold text-[#971A28] shrink-0">
-                  {new Date(ex.deadlineAt).toLocaleDateString()}
+                  {formatEcDate(ex.deadlineAt)}
                 </span>
               </button>
             ))}
