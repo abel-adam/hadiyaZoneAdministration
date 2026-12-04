@@ -1,5 +1,6 @@
 const express = require("express");
 const publicController = require("../controllers/public.controller");
+const aboutController = require("../controllers/about.controller");
 const woredaController = require("../controllers/woreda.controller");
 const verificationController = require("../controllers/verification.controller");
 const {
@@ -10,6 +11,7 @@ const {
 const router = express.Router();
 
 router.get("/home", publicController.getHomeData);
+router.get("/about", aboutController.getPublicAboutSections);
 router.get("/settings", publicController.getPortalSettings);
 router.get("/news", publicController.getNews);
 router.get("/announcements", publicController.getAnnouncements);
