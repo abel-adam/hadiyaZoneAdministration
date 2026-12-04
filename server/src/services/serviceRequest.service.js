@@ -12,7 +12,6 @@ const {
   assertValidTransition,
 } = require("../utils/stateMachines");
 const {
-  ALLOWED_APPOINTMENT_SLOTS,
   ALLOWED_SERVICE_REQUEST_STATUSES,
   escapeSqlLike,
   isValidEmail,
@@ -23,8 +22,6 @@ const {
 } = require("../utils/validators");
 const { queueStatusNotification } = require("./notification.service");
 const {
-  validateOfficeScheduleDate,
-  bookAppointmentInsideTx,
   matchesStrictVerification,
 } = require("./appointment.service");
 const {
