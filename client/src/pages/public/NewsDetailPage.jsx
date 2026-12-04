@@ -10,6 +10,8 @@ import {
   Building,
   MapPin,
   Maximize2,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import {
   PageTransition,
@@ -17,6 +19,7 @@ import {
 import ImageLightbox from "../../components/common/ImageLightbox";
 import { portalService, getUploadsUrl } from "../../services/portalService";
 import { useLanguage } from "../../context/LanguageContext";
+import { formatEcDate, formatEcDateTime } from "../../utils/ethiopianCalendar";
 
 const FALLBACK_ARTICLE_IMAGE = "/images/hosaena-hero-plaza.webp";
 
@@ -28,6 +31,7 @@ const NewsDetailPage = () => {
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
   const [lightboxImage, setLightboxImage] = useState(null);
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
 
   useEffect(() => {
     let mounted = true;
@@ -58,37 +62,51 @@ const NewsDetailPage = () => {
     };
   }, [id, apiLang]);
 
-  // Find active article by slug endpoint first, then allNews (never fall back to fake mock stories)
+  // Find active article by slug endpoint first, then allNews
   const activeArticle = useMemo(() => {
     if (slugContent) return slugContent;
     if (!id) return allNews[0] || null;
     const match = allNews.find(
       (item) =>
         String(item.id) === String(id) ||
-        (item.slug && item.slug.toLowerCase() === String(id).toLowerCase())
+        (item.slug && item.slug.toLowerCase() === String(id).toLowerCase()),
     );
     return match || null;
   }, [slugContent, allNews, id]);
 
-  const galleryPhotos = useMemo(() => {
-    if (!activeArticle?.gallery_images) return [];
-    if (Array.isArray(activeArticle.gallery_images)) {
-      return activeArticle.gallery_images.filter(Boolean);
+  const articlePhotos = useMemo(() => {
+    const rawList = [];
+    if (activeArticle?.image_url) {
+      rawList.push(getUploadsUrl(activeArticle.image_url));
     }
-    if (typeof activeArticle.gallery_images === "string") {
-      return activeArticle.gallery_images
+    if (Array.isArray(activeArticle?.gallery_images)) {
+      activeArticle.gallery_images.filter(Boolean).forEach((p) => {
+        rawList.push(getUploadsUrl(p));
+      });
+    } else if (typeof activeArticle?.gallery_images === "string") {
+      activeArticle.gallery_images
         .split(",")
         .map((s) => s.trim())
-        .filter(Boolean);
+        .filter(Boolean)
+        .forEach((p) => {
+          rawList.push(getUploadsUrl(p));
+        });
     }
-    return [];
+    const unique = rawList.filter((url, i, arr) => url && arr.indexOf(url) === i);
+    return unique.length > 0 ? unique : [FALLBACK_ARTICLE_IMAGE];
   }, [activeArticle]);
+
+  useEffect(() => {
+    setActivePhotoIndex(0);
+  }, [activeArticle?.id]);
+
+  const currentPhoto = articlePhotos[activePhotoIndex] || articlePhotos[0];
 
   // Related news (excluding current article)
   const relatedNews = useMemo(() => {
     if (!activeArticle) return [];
     return allNews.filter(
-      (item) => String(item.id) !== String(activeArticle.id)
+      (item) => String(item.id) !== String(activeArticle.id),
     );
   }, [allNews, activeArticle]);
 
@@ -96,6 +114,18 @@ const NewsDetailPage = () => {
     navigator.clipboard?.writeText(window.location.href);
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
+  };
+
+  const handlePrevPhoto = (e) => {
+    e.stopPropagation();
+    setActivePhotoIndex(
+      (prev) => (prev - 1 + articlePhotos.length) % articlePhotos.length,
+    );
+  };
+
+  const handleNextPhoto = (e) => {
+    e.stopPropagation();
+    setActivePhotoIndex((prev) => (prev + 1) % articlePhotos.length);
   };
 
   const backLink =
@@ -162,71 +192,105 @@ const NewsDetailPage = () => {
           </div>
         </div>
 
-        {/* Main Borderless Split Layout: Left/Center (Image One Side + Texts One Side), Right (Related News) */}
+        {/* Main Borderless Split Layout */}
         <div className="mx-auto max-w-[1360px] px-4 py-10 sm:px-6 lg:py-14">
           <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-12 lg:gap-12">
-            {/* MAIN ARTICLE AREA — Modern Side-by-Side Photo & Texts */}
+            {/* MAIN ARTICLE AREA */}
             <article className="lg:col-span-8 xl:col-span-9">
               <div className="grid grid-cols-1 items-start gap-8 md:grid-cols-12 lg:gap-10">
-                {/* Image Side */}
-                <div className="md:col-span-5 md:sticky md:top-36 space-y-5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const imgSrc = activeArticle?.image_url
-                        ? getUploadsUrl(activeArticle.image_url)
-                        : FALLBACK_ARTICLE_IMAGE;
-                      setLightboxImage({
-                        src: imgSrc,
-                        title: activeArticle?.title,
-                        category: activeArticle?.category || "Official Dispatch",
-                      });
-                    }}
-                    aria-label="View full page image"
-                    className="group relative block w-full overflow-hidden rounded-2xl bg-stone-100 shadow-md cursor-zoom-in text-left"
-                  >
-                    <img
-                      src={
-                        activeArticle?.image_url
-                          ? getUploadsUrl(activeArticle.image_url)
-                          : FALLBACK_ARTICLE_IMAGE
+                {/* Image Side — Compact Height & In-Place Multi-Photo Switcher */}
+                <div className="md:col-span-5 md:sticky md:top-36 space-y-3">
+                  <div className="group relative overflow-hidden rounded-2xl bg-stone-100 shadow-sm">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLightboxImage({
+                          src: currentPhoto,
+                          images: articlePhotos,
+                          initialIndex: activePhotoIndex,
+                          title: activeArticle?.title,
+                          category: activeArticle?.category || "Official Dispatch",
+                        })
                       }
-                      alt={activeArticle?.title}
-                      className="h-72 sm:h-96 md:h-[420px] w-full object-cover transition duration-500 group-hover:scale-[1.03]"
-                    />
-                    <span className="pointer-events-none absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white opacity-0 backdrop-blur-xs transition group-hover:opacity-100">
-                      <Maximize2 size={15} />
-                    </span>
-                  </button>
+                      aria-label="View full page image"
+                      className="block w-full cursor-zoom-in text-left"
+                    >
+                      <img
+                        src={currentPhoto}
+                        alt={
+                          articlePhotos.length > 1
+                            ? `${activeArticle?.title || "Article"} (${activePhotoIndex + 1} of ${articlePhotos.length})`
+                            : activeArticle?.title
+                        }
+                        className="h-52 sm:h-60 md:h-[260px] w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+                      />
+                    </button>
 
-                  {/* Additional Attached Gallery Images */}
-                  {galleryPhotos.length > 0 && (
-                    <div className="grid grid-cols-2 gap-3 pt-2">
-                      {galleryPhotos.map((photoPath, idx) => {
-                        const fullUrl = getUploadsUrl(photoPath);
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLightboxImage({
+                          src: currentPhoto,
+                          images: articlePhotos,
+                          initialIndex: activePhotoIndex,
+                          title: activeArticle?.title,
+                          category: activeArticle?.category || "Official Dispatch",
+                        })
+                      }
+                      aria-label="Expand image full screen"
+                      className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white opacity-0 backdrop-blur-xs transition group-hover:opacity-100 cursor-pointer"
+                    >
+                      <Maximize2 size={14} />
+                    </button>
+
+                    {articlePhotos.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handlePrevPhoto}
+                          aria-label="Previous photo"
+                          className="absolute left-2.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 hover:bg-black/80 text-white transition cursor-pointer"
+                        >
+                          <ChevronLeft size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleNextPhoto}
+                          aria-label="Next photo"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 hover:bg-black/80 text-white transition cursor-pointer"
+                        >
+                          <ChevronRight size={16} />
+                        </button>
+                        <span className="pointer-events-none absolute bottom-2.5 right-2.5 rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                          {activePhotoIndex + 1} / {articlePhotos.length}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Compact In-Place Thumbnail Selector when Multiple Photos Exist */}
+                  {articlePhotos.length > 1 && (
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                      {articlePhotos.map((photoUrl, idx) => {
+                        const isSelected = idx === activePhotoIndex;
                         return (
                           <button
                             key={idx}
                             type="button"
-                            onClick={() =>
-                              setLightboxImage({
-                                src: fullUrl,
-                                title: `${activeArticle?.title || "Article"} (${idx + 1})`,
-                                category: activeArticle?.category,
-                              })
-                            }
-                            aria-label={`View gallery photo ${idx + 1} full page`}
-                            className="group relative overflow-hidden rounded-xl border border-stone-200 bg-stone-100 h-32 cursor-zoom-in"
+                            onClick={() => setActivePhotoIndex(idx)}
+                            aria-label={`Show photo ${idx + 1}`}
+                            className={`relative h-12 w-16 shrink-0 overflow-hidden rounded-lg border transition cursor-pointer ${
+                              isSelected
+                                ? "ring-2 ring-[#971A28] border-transparent opacity-100"
+                                : "border-stone-200 opacity-70 hover:opacity-100"
+                            }`}
                           >
                             <img
-                              src={fullUrl}
-                              alt={`${activeArticle?.title || "Article"} photo ${idx + 1}`}
+                              src={photoUrl}
+                              alt={`${activeArticle?.title || "Article"} thumbnail ${idx + 1}`}
                               loading="lazy"
-                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                              className="h-full w-full object-cover"
                             />
-                            <span className="pointer-events-none absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-white opacity-0 transition group-hover:opacity-100">
-                              <Maximize2 size={12} />
-                            </span>
                           </button>
                         );
                       })}
@@ -245,14 +309,7 @@ const NewsDetailPage = () => {
                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-stone-500">
                       <Calendar size={13} className="text-[#B4232D]" />
                       {activeArticle?.published_at
-                        ? new Date(activeArticle.published_at).toLocaleDateString(
-                            "en-US",
-                            {
-                              year: "numeric",
-                              month: "short",
-                              day: "numeric",
-                            }
-                          )
+                        ? formatEcDate(activeArticle.published_at, apiLang)
                         : "Official Dispatch"}
                     </span>
 
@@ -330,7 +387,7 @@ const NewsDetailPage = () => {
                         {activeArticle.bid_closing_at && (
                           <div>
                             <strong>Closing Deadline:</strong>{" "}
-                            {new Date(activeArticle.bid_closing_at).toLocaleString()}
+                            {formatEcDateTime(activeArticle.bid_closing_at, apiLang)}
                           </div>
                         )}
                       </div>
@@ -424,10 +481,7 @@ const NewsDetailPage = () => {
                       </h3>
                       <span className="mt-1 block text-[11px] text-stone-500">
                         {item.published_at
-                          ? new Date(item.published_at).toLocaleDateString(
-                              "en-US",
-                              { month: "short", day: "numeric" }
-                            )
+                          ? formatEcDate(item.published_at, apiLang, { short: true })
                           : ""}
                       </span>
                     </div>
