@@ -3,6 +3,7 @@ const { pool, withTransaction } = require("../../config/db");
 const { logAudit } = require("../../utils/auditLogger");
 const { removeUploadedFileSafe } = require("../../middleware/upload.middleware");
 const { parsePositiveInt, sendServerError } = require("../../utils/validators");
+const { ensureAboutSchemaAndSeed } = require("../../services/about.service");
 
 async function getCategories(req, res) {
   try {
@@ -25,6 +26,7 @@ async function getCategories(req, res) {
 
 async function getMediaLibrary(req, res) {
   try {
+    await ensureAboutSchemaAndSeed();
     const { category, type } = req.query;
     let sql = `
       SELECT m.*, COALESCE(u.full_name, 'Former Administrator') AS uploader_name,
@@ -36,7 +38,8 @@ async function getMediaLibrary(req, res) {
                (SELECT COUNT(*) FROM service_details sd WHERE sd.application_form_media_id = m.id) +
                (SELECT COUNT(*) FROM departments d WHERE d.logo_media_id = m.id) +
                (SELECT COUNT(*) FROM portal_settings ps WHERE ps.logo_media_id = m.id OR ps.hero_media_id = m.id OR ps.chief_admin_photo_media_id = m.id) +
-               (SELECT COUNT(*) FROM portal_hero_images phi WHERE phi.media_id = m.id)
+               (SELECT COUNT(*) FROM portal_hero_images phi WHERE phi.media_id = m.id) +
+               (SELECT COUNT(*) FROM about_sections abs WHERE abs.cover_media_id = m.id)
              ) AS used_in_count
       FROM media_assets m
       LEFT JOIN users u ON m.uploaded_by = u.id
@@ -291,6 +294,7 @@ async function deleteMediaAsset(req, res) {
       });
     }
 
+    await ensureAboutSchemaAndSeed();
     // Check active references so deletion fails cleanly with 409 instead of breaking FK constraints
     const [[usage]] = await pool.execute(
       `SELECT
@@ -301,8 +305,9 @@ async function deleteMediaAsset(req, res) {
         (SELECT COUNT(*) FROM service_details WHERE application_form_media_id = ?) +
         (SELECT COUNT(*) FROM departments WHERE logo_media_id = ?) +
         (SELECT COUNT(*) FROM portal_settings WHERE logo_media_id = ? OR hero_media_id = ? OR chief_admin_photo_media_id = ?) +
-        (SELECT COUNT(*) FROM portal_hero_images WHERE media_id = ?) AS total_refs`,
-      [id, id, id, id, id, id, id, id, id, id],
+        (SELECT COUNT(*) FROM portal_hero_images WHERE media_id = ?) +
+        (SELECT COUNT(*) FROM about_sections WHERE cover_media_id = ?) AS total_refs`,
+      [id, id, id, id, id, id, id, id, id, id, id],
     );
 
     if (Number(usage?.total_refs || 0) > 0) {
