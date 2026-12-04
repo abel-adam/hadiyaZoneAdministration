@@ -17,7 +17,6 @@ import {
   ChevronDown,
   Newspaper,
   Calendar,
-  Compass,
   FileText,
   Images,
   MapPinned,
@@ -31,6 +30,7 @@ import {
 import { getUploadsUrl } from "../../services/portalService";
 import { useLanguage, SUPPORTED_LANGUAGES } from "../../context/LanguageContext";
 import { usePortalData } from "../../context/PortalDataContext";
+import { getCurrentEcYearLabel } from "../../utils/ethiopianCalendar";
 
 const NEWS_SUB_LINKS = [
   {
@@ -107,7 +107,7 @@ const ALL_MOBILE_AFTER_NEWS = [
 ];
 
 const Navbar = () => {
-  const { language, setLanguage, t } = useLanguage();
+  const { language, apiLang, setLanguage, t } = useLanguage();
   const { data } = usePortalData();
   const [hoveredNavKey, setHoveredNavKey] = useState(null);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -938,7 +938,7 @@ const Navbar = () => {
                   <span>{t("navAdminLogin")}</span>
                 </Link>
                 <div className="mt-3 text-center text-[11px] text-stone-500">
-                  Hadiya Zone Administration © {new Date().getFullYear()}
+                  Hadiya Zone Administration © {getCurrentEcYearLabel(apiLang)}
                 </div>
               </div>
             </motion.aside>
