@@ -27,6 +27,7 @@ export default defineConfig({
     },
   },
   server: {
+    allowedHosts: [".ngrok-free.app", ".ngrok-free.dev", ".ngrok.io", ".ngrok.app"],
     proxy: {
       "/uploads": {
         target: "http://localhost:5000",
