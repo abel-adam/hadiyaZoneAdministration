@@ -10,15 +10,13 @@ import {
   Loader2,
   X,
   Image as ImageIcon,
-  Calendar,
-  MapPin,
-  Sparkles,
   FileText,
   Send,
 } from "lucide-react";
 import { portalApi, getMediaUrl } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import ConfirmModal from "../../components/common/ConfirmModal";
+import EthiopianDateInput from "../../components/common/EthiopianDateInput";
 import LocalizedAndWoredaFields from "../../components/admin/LocalizedAndWoredaFields";
 import { getNowLocalDateTimeStr } from "../../utils/dateSchedule";
 import { hasPerm, hasAnyPerm } from "../../utils/adminPermissions";
@@ -1067,14 +1065,13 @@ export default function ContentManagementPage({
                     <label className="block font-bold text-gray-700 mb-1">
                       Notice Expiration Date &amp; Time
                     </label>
-                    <input
-                      type="datetime-local"
+                    <EthiopianDateInput
+                      includeTime
                       min={!editingItem ? getNowLocalDateTimeStr() : undefined}
                       value={formData.expiresAt}
-                      onChange={(e) =>
-                        setFormData({ ...formData, expiresAt: e.target.value })
+                      onChange={(val) =>
+                        setFormData({ ...formData, expiresAt: val })
                       }
-                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
                     />
                   </div>
                   {formData.announcementKind === "PROCUREMENT_BID" && (
@@ -1097,28 +1094,26 @@ export default function ContentManagementPage({
                         <label className="block font-bold text-gray-700 mb-1">
                           Bid Closing Date &amp; Time
                         </label>
-                        <input
-                          type="datetime-local"
+                        <EthiopianDateInput
+                          includeTime
                           min={!editingItem ? getNowLocalDateTimeStr() : undefined}
                           value={formData.bidClosingAt}
-                          onChange={(e) =>
-                            setFormData({ ...formData, bidClosingAt: e.target.value })
+                          onChange={(val) =>
+                            setFormData({ ...formData, bidClosingAt: val })
                           }
-                          className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
                         />
                       </div>
                       <div>
                         <label className="block font-bold text-gray-700 mb-1">
                           Formal Bid Opening Date &amp; Time (e-GP Seal Unlock)
                         </label>
-                        <input
-                          type="datetime-local"
+                        <EthiopianDateInput
+                          includeTime
                           min={formData.bidClosingAt || (!editingItem ? getNowLocalDateTimeStr() : undefined)}
                           value={formData.bidOpeningAt}
-                          onChange={(e) =>
-                            setFormData({ ...formData, bidOpeningAt: e.target.value })
+                          onChange={(val) =>
+                            setFormData({ ...formData, bidOpeningAt: val })
                           }
-                          className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
                         />
                       </div>
                       <div>
@@ -1221,28 +1216,26 @@ export default function ContentManagementPage({
                     <label className="block font-bold text-gray-700 mb-1">
                       Start Date &amp; Time *
                     </label>
-                    <input
-                      type="datetime-local"
+                    <EthiopianDateInput
+                      includeTime
                       min={!editingItem ? getNowLocalDateTimeStr() : undefined}
                       value={formData.startAt}
-                      onChange={(e) =>
-                        setFormData({ ...formData, startAt: e.target.value })
+                      onChange={(val) =>
+                        setFormData({ ...formData, startAt: val })
                       }
-                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
                     />
                   </div>
                   <div>
                     <label className="block font-bold text-gray-700 mb-1">
                       End Date &amp; Time
                     </label>
-                    <input
-                      type="datetime-local"
+                    <EthiopianDateInput
+                      includeTime
                       min={formData.startAt || (!editingItem ? getNowLocalDateTimeStr() : undefined)}
                       value={formData.endAt}
-                      onChange={(e) =>
-                        setFormData({ ...formData, endAt: e.target.value })
+                      onChange={(val) =>
+                        setFormData({ ...formData, endAt: val })
                       }
-                      className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
                     />
                   </div>
                   <div>
@@ -1331,13 +1324,11 @@ export default function ContentManagementPage({
                       <label className="block font-bold text-gray-700 mb-1">
                         Start Date
                       </label>
-                      <input
-                        type="date"
+                      <EthiopianDateInput
                         value={formData.startDate}
-                        onChange={(e) =>
-                          setFormData({ ...formData, startDate: e.target.value })
+                        onChange={(val) =>
+                          setFormData({ ...formData, startDate: val })
                         }
-                        className="w-full px-3 py-2 border border-gray-300 rounded-xl bg-white"
                       />
                     </div>
                     <div>
