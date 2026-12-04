@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { portalApi } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import { formatEcDate, formatEcDateTime } from "../../utils/ethiopianCalendar";
 import { exportToCsv } from "../../utils/exportReport";
 import { hasAnyPerm, hasPerm } from "../../utils/adminPermissions";
 
@@ -570,12 +571,12 @@ export default function FeedbackAndAuditPage({ initialView = "FEEDBACK" }) {
                             ) : item.sla_due_at && item.status !== "CLOSED" && item.status !== "RESPONDED" ? (
                               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-800 text-[10px] font-bold">
                                 <Clock className="w-3 h-3" /> Due{" "}
-                                {new Date(item.sla_due_at).toLocaleDateString()}
+                                {formatEcDate(item.sla_due_at)}
                               </span>
                             ) : null}
                             <span className="text-[11px] text-gray-400">
                               {item.office_name || "General Administration"} •{" "}
-                              {new Date(item.created_at).toLocaleString()}
+                              {formatEcDateTime(item.created_at)}
                             </span>
                           </div>
                           <h3 className="text-sm font-extrabold text-[#141414]">
@@ -658,7 +659,7 @@ export default function FeedbackAndAuditPage({ initialView = "FEEDBACK" }) {
                                     </span>
                                   </span>
                                   <span className="text-stone-400">
-                                    {new Date(r.created_at).toLocaleString()}
+                                    {formatEcDateTime(r.created_at)}
                                   </span>
                                 </div>
                                 <p className="text-stone-700 whitespace-pre-line">
@@ -790,7 +791,7 @@ export default function FeedbackAndAuditPage({ initialView = "FEEDBACK" }) {
                           }
                         >
                           <td className="py-3.5 px-5 text-gray-500 whitespace-nowrap">
-                            {new Date(log.created_at).toLocaleString()}
+                            {formatEcDateTime(log.created_at)}
                           </td>
                           <td className="py-3.5 px-4 font-bold text-[#141414]">
                             {log.actor_name || "System"}
@@ -885,7 +886,7 @@ export default function FeedbackAndAuditPage({ initialView = "FEEDBACK" }) {
                         </div>
                         <div className="text-[11px] text-stone-400 shrink-0">
                           {rev.reviewer_name || "Peer Reviewer"} •{" "}
-                          {new Date(rev.reviewed_at || rev.created_at).toLocaleString()}
+                          {formatEcDateTime(rev.reviewed_at || rev.created_at)}
                         </div>
                       </div>
                     ))}
