@@ -12,6 +12,11 @@ export const portalService = {
     return unwrapData(res, {});
   },
 
+  async getAboutSections(lang = "en") {
+    const res = await apiClient.get("/public/about", { params: { lang } });
+    return unwrapData(res, []);
+  },
+
   async getNews(category, lang = "en") {
     const res = await apiClient.get("/public/news", {
       params: { ...(category && category !== "All" ? { category } : {}), lang },
