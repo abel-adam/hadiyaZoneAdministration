@@ -32,6 +32,7 @@ import {
 } from "../../components/common/MotionPrimitives";
 import QrConfirmationSlip from "../../components/common/QrConfirmationSlip";
 import DualDateBadge from "../../components/common/DualDateBadge";
+import EthiopianDateInput from "../../components/common/EthiopianDateInput";
 import TenderClarificationPanel from "../../features/procurement/TenderClarificationPanel";
 import TenderAwardsView from "../../features/procurement/TenderAwardsView";
 import { portalService, getUploadsUrl } from "../../services/portalService";
@@ -916,13 +917,11 @@ export default function ProcurementPage() {
                           Trade License Expiry Date{" "}
                           <span className="text-[#971A28]">*</span>
                         </label>
-                        <input
-                          type="date"
+                        <EthiopianDateInput
                           required
                           min={new Date().toISOString().slice(0, 10)}
                           value={form.tradeLicenseExpiry}
-                          onChange={(e) => setForm({ ...form, tradeLicenseExpiry: e.target.value })}
-                          className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
+                          onChange={(val) => setForm({ ...form, tradeLicenseExpiry: val })}
                         />
                       </div>
 
@@ -946,13 +945,11 @@ export default function ProcurementPage() {
                           Tax Clearance Expiry Date{" "}
                           <span className="text-[#971A28]">*</span>
                         </label>
-                        <input
-                          type="date"
+                        <EthiopianDateInput
                           required
                           min={new Date().toISOString().slice(0, 10)}
                           value={form.taxClearanceExpiry}
-                          onChange={(e) => setForm({ ...form, taxClearanceExpiry: e.target.value })}
-                          className="w-full rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm focus:border-[#971A28] focus:outline-none"
+                          onChange={(val) => setForm({ ...form, taxClearanceExpiry: val })}
                         />
                       </div>
 
