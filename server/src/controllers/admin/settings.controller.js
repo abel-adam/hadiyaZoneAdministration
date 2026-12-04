@@ -1,6 +1,7 @@
 const { pool, withTransaction } = require("../../config/db");
 const { logAudit } = require("../../utils/auditLogger");
 const { removeUploadedFileSafe } = require("../../middleware/upload.middleware");
+const { ensureAboutSchemaAndSeed } = require("../../services/about.service");
 const {
   isValidEmail,
   isValidOptionalUrl,
@@ -317,6 +318,7 @@ async function deleteHeroImage(req, res) {
     const target = existing[0];
     let deletedFile = false;
 
+    await ensureAboutSchemaAndSeed();
     const remaining = await withTransaction(async (conn) => {
       await conn.execute(`DELETE FROM portal_hero_images WHERE id = ?`, [target.id]);
       const list = await fetchHeroImages(conn);
@@ -340,8 +342,10 @@ async function deleteHeroImage(req, res) {
           (SELECT COUNT(*) FROM service_details WHERE application_form_media_id = ?) +
           (SELECT COUNT(*) FROM departments WHERE logo_media_id = ?) +
           (SELECT COUNT(*) FROM portal_settings WHERE logo_media_id = ? OR hero_media_id = ? OR chief_admin_photo_media_id = ?) +
-          (SELECT COUNT(*) FROM portal_hero_images WHERE media_id = ?) AS total_refs`,
+          (SELECT COUNT(*) FROM portal_hero_images WHERE media_id = ?) +
+          (SELECT COUNT(*) FROM about_sections WHERE cover_media_id = ?) AS total_refs`,
         [
+          target.media_id,
           target.media_id,
           target.media_id,
           target.media_id,
