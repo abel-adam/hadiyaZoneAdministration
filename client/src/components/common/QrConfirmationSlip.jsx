@@ -12,9 +12,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-import { toEthiopianDate } from "../../utils/ethiopianCalendar";
+import { formatEcDate, formatDualDateLabel } from "../../utils/ethiopianCalendar";
+import { useLanguage } from "../../context/LanguageContext";
 
 export default function QrConfirmationSlip({ slip, onClose }) {
+  const { apiLang } = useLanguage();
   const [qrDataUrl, setQrDataUrl] = useState("");
 
   const primaryCode =
@@ -165,13 +167,10 @@ export default function QrConfirmationSlip({ slip, onClose }) {
                   <Calendar size={12} /> Office Visit Slot
                 </span>
                 <span className="font-bold text-right text-emerald-700">
-                  {String(slip.appointmentDate || slip.date).slice(0, 10)} •{" "}
-                  {slip.timeSlot}
-                  {toEthiopianDate(slip.appointmentDate || slip.date)?.ecFormatted && (
-                    <span className="block text-[10px] font-semibold text-[#971A28]">
-                      {toEthiopianDate(slip.appointmentDate || slip.date).ecFormatted}
-                    </span>
-                  )}
+                  {formatEcDate(slip.appointmentDate || slip.date, apiLang)} • {slip.timeSlot}
+                  <span className="block text-[10px] font-semibold text-[#971A28]">
+                    {formatDualDateLabel(slip.appointmentDate || slip.date)}
+                  </span>
                 </span>
               </div>
             )}
