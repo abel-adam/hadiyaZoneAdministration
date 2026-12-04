@@ -2,7 +2,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import {
-  ArrowRight,
   Search,
   Clock,
   CheckCircle2,
