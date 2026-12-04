@@ -18,6 +18,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import { portalApi } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import { formatEcDateTime } from "../../utils/ethiopianCalendar";
 import {
   validatePasswordPolicy,
   generateStrongTempPassword,
@@ -598,7 +599,7 @@ export default function UsersAndRolesPage({ initialTab = "USERS" }) {
                         <p className="text-xs text-stone-600">Note: {ticket.note}</p>
                       )}
                       <p className="text-[11px] text-stone-400">
-                        Submitted {new Date(ticket.created_at).toLocaleString()}
+                        Submitted {formatEcDateTime(ticket.created_at)}
                         {ticket.resolved_by_name
                           ? ` • Handled by ${ticket.resolved_by_name}`
                           : ""}
