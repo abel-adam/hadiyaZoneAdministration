@@ -34,11 +34,12 @@ import {
   Gavel,
   KeyRound,
   Lock,
+  BookOpen,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { getMediaUrl } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
-import { hasPerm, hasAnyPerm } from "../../utils/adminPermissions";
+import { hasAnyPerm } from "../../utils/adminPermissions";
 
 /**
  * Enterprise Admin Sidebar Navigation (`AdminSidebar.jsx`)
@@ -210,6 +211,13 @@ export function AdminSidebar({
       label: "Zone Initiatives",
       icon: Sparkles,
       requiredPerms: ["create_content", "edit_content", "review_content"],
+    },
+    {
+      id: "about-mgmt",
+      group: "CONTENT MODULES",
+      label: "About Page",
+      icon: BookOpen,
+      requiredPerms: ["create_content", "edit_content", "publish_content", "manage_settings"],
     },
     {
       id: "offices-mgmt",
