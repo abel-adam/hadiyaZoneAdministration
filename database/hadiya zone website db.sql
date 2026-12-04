@@ -14,6 +14,55 @@ USE `hadiyaZoneAdministration`;
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP TABLE IF EXISTS `about_section_translations`;
+DROP TABLE IF EXISTS `about_sections`;
+CREATE TABLE `about_sections` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `section_key` varchar(100) NOT NULL,
+  `layout_type` enum('IMAGE_RIGHT','IMAGE_LEFT','SPLIT_TWO_COLUMN','TEXT_ONLY') NOT NULL DEFAULT 'IMAGE_RIGHT',
+  `sort_order` int NOT NULL DEFAULT '0',
+  `eyebrow` varchar(120) DEFAULT NULL,
+  `title` varchar(255) NOT NULL,
+  `body` longtext NOT NULL,
+  `secondary_eyebrow` varchar(120) DEFAULT NULL,
+  `secondary_title` varchar(255) DEFAULT NULL,
+  `secondary_body` longtext,
+  `highlights_json` json DEFAULT NULL,
+  `links_json` json DEFAULT NULL,
+  `cover_media_id` bigint unsigned DEFAULT NULL,
+  `fallback_image_url` varchar(500) DEFAULT NULL,
+  `status` enum('PUBLISHED','DRAFT') NOT NULL DEFAULT 'PUBLISHED',
+  `created_by` bigint unsigned DEFAULT NULL,
+  `updated_by` bigint unsigned DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_about_section_key` (`section_key`),
+  KEY `fk_about_cover_media` (`cover_media_id`),
+  KEY `idx_about_status_order` (`status`,`sort_order`),
+  CONSTRAINT `fk_about_cover_media` FOREIGN KEY (`cover_media_id`) REFERENCES `media_assets` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_about_creator` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_about_updater` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `about_section_translations` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `about_section_id` bigint unsigned NOT NULL,
+  `lang_code` enum('am','hdy') NOT NULL,
+  `eyebrow` varchar(120) DEFAULT NULL,
+  `title` varchar(255) NOT NULL DEFAULT '',
+  `body` longtext,
+  `secondary_eyebrow` varchar(120) DEFAULT NULL,
+  `secondary_title` varchar(255) DEFAULT NULL,
+  `secondary_body` longtext,
+  `highlights_json` json DEFAULT NULL,
+  `links_json` json DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_about_trans_lang` (`about_section_id`,`lang_code`),
+  CONSTRAINT `fk_about_trans_section` FOREIGN KEY (`about_section_id`) REFERENCES `about_sections` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 DROP TABLE IF EXISTS `announcement_details`;
 CREATE TABLE `announcement_details` (
   `content_id` bigint unsigned NOT NULL,
