@@ -1,15 +1,6 @@
 // client/src/pages/public/TourismPage.jsx
 import React, { useEffect, useState, useMemo } from "react";
-import { Link } from "react-router-dom";
-import {
-  MapPin,
-  Sparkles,
-  ArrowRight,
-  Compass,
-  Phone,
-  Mail,
-  Calendar,
-} from "lucide-react";
+import { MapPin } from "lucide-react";
 import PageHero from "../../components/common/PageHero";
 import {
   PageTransition,
