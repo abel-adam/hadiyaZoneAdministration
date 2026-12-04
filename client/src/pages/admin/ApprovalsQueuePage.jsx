@@ -5,18 +5,13 @@ import {
   XCircle,
   Eye,
   Clock,
-  FileText,
-  User,
-  Building2,
-  Tag,
-  Calendar,
-  AlertCircle,
   X,
   Loader2,
   Search,
 } from "lucide-react";
 import { portalApi, getMediaUrl } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import { formatEcDateTime } from "../../utils/ethiopianCalendar";
 import { hasAnyPerm } from "../../utils/adminPermissions";
 
 export default function ApprovalsQueuePage() {
@@ -366,9 +361,7 @@ export default function ApprovalsQueuePage() {
                     8. Submitted Timestamp
                   </span>
                   <span className="font-medium text-gray-700">
-                    {selectedItem.submitted_at
-                      ? new Date(selectedItem.submitted_at).toLocaleString()
-                      : new Date(selectedItem.created_at).toLocaleString()}
+                    {formatEcDateTime(selectedItem.submitted_at || selectedItem.created_at)}
                   </span>
                 </div>
                 <div>
@@ -466,7 +459,7 @@ export default function ApprovalsQueuePage() {
                             <span className="text-rose-700">{rev.decision}</span>
                           </span>
                           <span className="text-[11px] text-gray-400">
-                            {new Date(rev.reviewed_at || rev.created_at).toLocaleString()}
+                            {formatEcDateTime(rev.reviewed_at || rev.created_at)}
                           </span>
                         </div>
                         {(rev.comment || rev.comments) && (
