@@ -1,5 +1,6 @@
 const express = require("express");
 const adminController = require("../controllers/admin.controller");
+const aboutController = require("../controllers/about.controller");
 const woredaController = require("../controllers/woreda.controller");
 const {
   authenticateToken,
@@ -90,5 +91,39 @@ router.post(
 );
 router.post("/settings/hero-images", authenticateToken, requirePermission("manage_settings"), adminController.addHeroImages);
 router.delete("/settings/hero-images/:mediaId", authenticateToken, requirePermission("manage_settings"), adminController.deleteHeroImage);
+
+// About Page Sections (Admin-managed & Multilingual)
+router.get(
+  "/about",
+  authenticateToken,
+  requireAnyPermission("manage_settings", "create_content", "edit_content", "publish_content"),
+  aboutController.getAdminAboutSections,
+);
+router.post(
+  "/about",
+  authenticateToken,
+  requireAnyPermission("manage_settings", "create_content", "edit_content", "publish_content"),
+  aboutController.createAboutSection,
+);
+router.put(
+  "/about/:id",
+  authenticateToken,
+  requireAnyPermission("manage_settings", "create_content", "edit_content", "publish_content"),
+  aboutController.updateAboutSection,
+);
+router.delete(
+  "/about/:id",
+  authenticateToken,
+  requireAnyPermission("manage_settings", "create_content", "edit_content", "publish_content"),
+  aboutController.deleteAboutSection,
+);
+router.post(
+  "/about/upload-image",
+  authenticateToken,
+  requireAnyPermission("manage_settings", "manage_media", "create_content"),
+  imageUpload.single("file"),
+  verifyUploadedFileSignature("image"),
+  adminController.uploadImageAsset,
+);
 
 module.exports = router;
