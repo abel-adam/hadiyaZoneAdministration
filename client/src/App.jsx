@@ -51,6 +51,7 @@ const DirectoryAndMediaPage = lazy(() => import("./pages/admin/DirectoryAndMedia
 const ServiceRequestsPage = lazy(() => import("./pages/admin/ServiceRequestsPage"));
 const VacanciesManagementPage = lazy(() => import("./pages/admin/VacanciesManagementPage"));
 const ProcurementSubmissionsPage = lazy(() => import("./pages/admin/ProcurementSubmissionsPage"));
+const AboutManagementPage = lazy(() => import("./pages/admin/AboutManagementPage"));
 
 // Public Portal Layout & Pages (Home eagerly loaded; secondary routes lazy-loaded)
 import Navbar from "./components/layout/Navbar";
@@ -116,6 +117,8 @@ const SECTION_ALIASES = {
   "events-mgmt": "events-mgmt",
   initiatives: "initiatives-mgmt",
   "initiatives-mgmt": "initiatives-mgmt",
+  about: "about-mgmt",
+  "about-mgmt": "about-mgmt",
   offices: "offices-mgmt",
   "offices-mgmt": "offices-mgmt",
   woredas: "woredas-mgmt",
@@ -158,6 +161,7 @@ const SECTION_URL_PATHS = {
   "announcements-mgmt": "announcements",
   "events-mgmt": "events",
   "initiatives-mgmt": "initiatives",
+  "about-mgmt": "about",
   "offices-mgmt": "offices",
   "woredas-mgmt": "woredas",
   "services-mgmt": "services",
@@ -342,6 +346,18 @@ function AdminPortalShell() {
         }
         return <DashboardOverview onNavigateTab={navigateToSection} />;
       }
+      case "about-mgmt":
+        return hasAnyPerm(
+          user,
+          "create_content",
+          "edit_content",
+          "publish_content",
+          "manage_settings",
+        ) ? (
+          <AboutManagementPage />
+        ) : (
+          <DashboardOverview onNavigateTab={navigateToSection} />
+        );
       case "offices-mgmt":
         return hasAnyPerm(user, "manage_offices", "create_content", "edit_content", "review_content") ? (
           <DirectoryAndMediaPage activeModule="offices" />
