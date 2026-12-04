@@ -226,6 +226,14 @@ export const portalApi = {
     apiClient.post("/admin/settings/hero-images", { mediaIds }),
   deleteHeroImage: (mediaId) =>
     apiClient.delete(`/admin/settings/hero-images/${mediaId}`),
+
+  // About Page Sections (Admin-managed & Multilingual)
+  getAdminAboutSections: () => apiClient.get("/admin/about"),
+  createAboutSection: (payload) => apiClient.post("/admin/about", payload),
+  updateAboutSection: (id, payload) => apiClient.put(`/admin/about/${id}`, payload),
+  deleteAboutSection: (id) => apiClient.delete(`/admin/about/${id}`),
+  uploadAboutImage: (formData) =>
+    apiClient.post("/admin/about/upload-image", formData),
 };
 
 export default apiClient;
