@@ -15,17 +15,28 @@ import {
 import ImageLightbox from "../common/ImageLightbox";
 import { getUploadsUrl } from "../../services/portalService";
 import { useLanguage } from "../../context/LanguageContext";
+import { toEthiopianDate } from "../../utils/ethiopianCalendar";
 
 const EASE_AUTHORITATIVE = [0.22, 1, 0.36, 1];
 
-function formatCalendarBlock(dateString) {
-  if (!dateString) return { month: "TBD", day: "--", year: new Date().getFullYear() };
-  const d = new Date(dateString);
-  if (isNaN(d.getTime())) return { month: "TBD", day: "--", year: new Date().getFullYear() };
-  const month = d.toLocaleDateString("en-US", { month: "short" }).toUpperCase();
-  const day = d.toLocaleDateString("en-US", { day: "2-digit" });
-  const year = d.getFullYear();
-  return { month, day, year };
+function formatCalendarBlock(dateString, apiLang = "en") {
+  if (!dateString) return { month: "TBD", day: "--", year: "" };
+  const ec = toEthiopianDate(dateString);
+  if (ec) {
+    const monthName =
+      apiLang === "am"
+        ? ec.ecMonthNameAm
+        : apiLang === "hdy"
+          ? ec.ecMonthNameHd.toUpperCase().slice(0, 4)
+          : ec.ecMonthName.toUpperCase().slice(0, 4);
+    const suffix = apiLang === "am" ? "ዓ.ም" : "E.C.";
+    return {
+      month: monthName,
+      day: String(ec.ecDay).padStart(2, "0"),
+      year: `${ec.ecYear} ${suffix}`,
+    };
+  }
+  return { month: "TBD", day: "--", year: "" };
 }
 
 function calculateDiff(dateStr) {
@@ -59,7 +70,7 @@ function useEventCountdown(targetDateString) {
 }
 
 export const EventSpotlightSection = ({ events = [] }) => {
-  const { t } = useLanguage();
+  const { t, apiLang } = useLanguage();
   const shouldReduceMotion = useReducedMotion();
   const [isHovered, setIsHovered] = useState(false);
   const [lightboxImage, setLightboxImage] = useState(null);
@@ -119,7 +130,10 @@ export const EventSpotlightSection = ({ events = [] }) => {
     return null;
   }
 
-  const spotlightDate = formatCalendarBlock(activeEvent?.event_date || activeEvent?.start_at);
+  const spotlightDate = formatCalendarBlock(
+    activeEvent?.event_date || activeEvent?.start_at,
+    apiLang,
+  );
   const spotlightImage = activeEvent?.image_url || activeEvent?.file_path || activeEvent?.image;
 
   return (
@@ -322,7 +336,10 @@ export const EventSpotlightSection = ({ events = [] }) => {
                 <div className="space-y-3">
                   {sortedEvents.map((ev) => {
                     const isSelected = ev.id === activeEvent?.id;
-                    const block = formatCalendarBlock(ev.event_date || ev.start_at);
+                    const block = formatCalendarBlock(
+                      ev.event_date || ev.start_at,
+                      apiLang,
+                    );
 
                     return (
                       <div
