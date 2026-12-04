@@ -4,7 +4,6 @@ import { useParams, useSearchParams, Link } from "react-router-dom";
 import {
   Search,
   CheckCircle2,
-  Clock,
   AlertCircle,
   FileCheck2,
   Calendar,
@@ -32,6 +31,7 @@ import QrConfirmationSlip from "../../components/common/QrConfirmationSlip";
 import DualDateBadge from "../../components/common/DualDateBadge";
 import { portalService } from "../../services/portalService";
 import { useLanguage } from "../../context/LanguageContext";
+import { formatEcDate, formatEcDateTime } from "../../utils/ethiopianCalendar";
 import { getRecentTickets, clearRecentTickets } from "../../utils/recentTickets";
 
 const SERVICE_STEPS = [
@@ -106,7 +106,7 @@ export default function TrackStatusPage() {
   const [searchParams] = useSearchParams();
   const initialCode = routeCode || searchParams.get("ticket") || searchParams.get("code") || "";
 
-  const { t } = useLanguage();
+  const { t, apiLang } = useLanguage();
   const [inputCode, setInputCode] = useState(initialCode);
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -584,7 +584,7 @@ export default function TrackStatusPage() {
                             </p>
                             <p className="text-[11px] text-stone-500">
                               {item.department} • Submitted{" "}
-                              {new Date(item.submittedAt).toLocaleDateString()}
+                              {formatEcDate(item.submittedAt, apiLang)}
                             </p>
                           </div>
 
@@ -874,7 +874,7 @@ export default function TrackStatusPage() {
                         Panel Interview Invitation
                       </span>
                       <p className="text-sm font-extrabold">
-                        {new Date(result.interview.date).toLocaleString()}
+                        {formatEcDateTime(result.interview.date, apiLang)}
                       </p>
                       {result.interview.location && (
                         <p className="text-purple-800">
@@ -1165,7 +1165,7 @@ export default function TrackStatusPage() {
                                     {resp.responder_role?.replace(/_/g, " ") || "Department Case Officer"})
                                   </span>
                                   <span className="text-stone-500">
-                                    {new Date(resp.created_at).toLocaleString()}
+                                    {formatEcDateTime(resp.created_at, apiLang)}
                                   </span>
                                 </div>
                                 <p className="text-sm leading-relaxed text-[#141517] whitespace-pre-line">
@@ -1221,7 +1221,7 @@ export default function TrackStatusPage() {
                                 {resp.responder_role?.replace(/_/g, " ") || "Department Case Officer"})
                               </span>
                               <span className="text-stone-500">
-                                {new Date(resp.created_at).toLocaleString()}
+                                {formatEcDateTime(resp.created_at, apiLang)}
                               </span>
                             </div>
                             <p className="text-sm leading-relaxed text-[#141517] whitespace-pre-line">
